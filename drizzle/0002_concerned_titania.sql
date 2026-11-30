@@ -1,0 +1,2 @@
+DROP INDEX "appointments_starts_at_unique";--> statement-breakpoint
+CREATE UNIQUE INDEX "appointments_active_slot_unique" ON "appointments" USING btree ("starts_at") WHERE "appointments"."status" <> 'cancelled';
