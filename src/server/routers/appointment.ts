@@ -1,0 +1,172 @@
+import { z } from 'zod';
+import { TRPCError } from '@trpc/server';
+import { and, asc, desc, eq, gte, ilike, inArray, lt, ne, or, type SQL } from 'drizzle-orm';
+import { createTRPCRouter, publicProcedure } from '../trpc';
+import { appointments, customers, serviceEnum, statusEnum } from '@/db/schema';
+import { CLOSE_HOUR, OPEN_HOUR, isWorkingDay, workshopTime } from '@/lib/time';
+import { looksLikePhone, normalizePhone } from '@/lib/phone';
+import { SORT_COLUMNS, SORT_DIRECTIONS, type SortColumn } from '@/lib/sort';
+
+// Sort name from the client → real database column
+const ORDER_BY_COLUMN = {
+  startsAt: appointments.startsAt, // appointment time
+  customer: customers.name,
+  createdAt: appointments.createdAt, // when it was booked
+} satisfies Record<SortColumn, unknown>; // every sort name must have a column
+
+export const appointmentRouter = createTRPCRouter({
+  // READ: appointments with their customer. Everything optional:
+  //   list()                                                → all, newest booking first
+  //   list({ statuses: ['pending', 'confirmed'] })          → only these statuses
+  //   list({ services: ['tire_change'] })                   → only these services
+  //   list({ search: 'huber' })                             → customer name or phone contains "huber"
+  //   list({ sortBy: 'startsAt', sortDir: 'asc' })          → soonest appointment first
+  list: publicProcedure
+    .input(
+      z
+        .object({
+          statuses: z.array(z.enum(statusEnum.enumValues)).optional(),
+          services: z.array(z.enum(serviceEnum.enumValues)).optional(),
+          search: z.string().trim().max(100).optional(),
+          sortBy: z.enum(SORT_COLUMNS).optional(),
+          sortDir: z.enum(SORT_DIRECTIONS).optional(),
+        })
+        .optional(),
+    )
+    .query(({ ctx, input = {} }) => {
+      const { statuses, services, search, sortBy = 'createdAt', sortDir = 'desc' } = input;
+
+      // Only the conditions that were asked for; and() of nothing = no WHERE
+      const conditions: (SQL | undefined)[] = [];
+      if (statuses?.length) conditions.push(inArray(appointments.status, statuses));
+      if (services?.length) conditions.push(inArray(appointments.service, services));
+      if (search) {
+        const text = looksLikePhone(search) ? normalizePhone(search) : search;
+        conditions.push(or(ilike(customers.name, `%${text}%`), ilike(customers.phone, `%${text}%`)));
+      }
+
+      const direction = sortDir === 'asc' ? asc : desc;
+
+      return (
+        ctx.db
+          .select({
+            id: appointments.id,
+            service: appointments.service,
+            startsAt: appointments.startsAt,
+            status: appointments.status,
+            source: appointments.source,
+            notes: appointments.notes,
+            createdAt: appointments.createdAt,
+            customer: { id: customers.id, name: customers.name, phone: customers.phone, car: customers.car },
+          })
+          .from(appointments)
+          .innerJoin(customers, eq(appointments.customerId, customers.id))
+          .where(and(...conditions))
+          // id as tie-breaker → same order on every request when values are equal (e.g. same customer)
+          .orderBy(direction(ORDER_BY_COLUMN[sortBy]), direction(appointments.id))
+      );
+    }),
+
+  // READ: KPI numbers for the dashboard, counted by the database
+  stats: publicProcedure.query(async ({ ctx }) => {
+    const now = new Date();
+    const weekAhead = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+
+    // $count(table, where) → SELECT count(*) FROM table WHERE ...
+    // Promise.all runs the 3 queries at the same time instead of one after another
+    const [pending, upcoming, next7Days] = await Promise.all([
+      ctx.db.$count(appointments, eq(appointments.status, 'pending')),
+      ctx.db.$count(appointments, and(eq(appointments.status, 'confirmed'), gte(appointments.startsAt, now))),
+      ctx.db.$count(
+        appointments,
+        and(
+          eq(appointments.status, 'confirmed'),
+          gte(appointments.startsAt, now),
+          lt(appointments.startsAt, weekAhead),
+        ),
+      ),
+    ]);
+
+    return { pending, upcoming, next7Days }; // plain numbers
+  }),
+
+  // READ: free 1-hour slots on a day in WORKSHOP time, e.g. { date: "2026-12-10" }
+  availableSlots: publicProcedure
+    .input(z.object({ date: z.iso.date() })) // "YYYY-MM-DD" AND a real day (2026-02-31 is rejected)
+    .query(async ({ ctx, input }) => {
+      if (!isWorkingDay(input.date)) return []; // weekend → closed
+
+      // All slots of that day, as exact moments: 08:00, 09:00 … 16:00 in Vienna
+      const slots: Date[] = [];
+      for (let hour = OPEN_HOUR; hour < CLOSE_HOUR; hour++) slots.push(workshopTime(input.date, hour));
+
+      // Active bookings between opening and closing time of that day
+      const booked = await ctx.db
+        .select({ startsAt: appointments.startsAt })
+        .from(appointments)
+        .where(
+          and(
+            gte(appointments.startsAt, workshopTime(input.date, OPEN_HOUR)),
+            lt(appointments.startsAt, workshopTime(input.date, CLOSE_HOUR)),
+            ne(appointments.status, 'cancelled'),
+          ),
+        );
+
+      const taken = new Set(booked.map((b) => b.startsAt.getTime()));
+      const now = Date.now();
+      return slots.filter((slot) => slot.getTime() > now && !taken.has(slot.getTime()));
+    }),
+
+  // WRITE: book. Staff -> confirmed, AI -> pending (needs approval)
+  book: publicProcedure
+    .input(
+      z.object({
+        customerId: z.number().int().positive(),
+        service: z.enum(serviceEnum.enumValues),
+        startsAt: z.coerce.date(),
+        source: z.enum(['staff', 'ai']).default('staff'),
+        notes: z.string().max(500).optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      if (input.startsAt.getTime() < Date.now()) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Cannot book in the past' });
+      }
+      const status = input.source === 'ai' ? 'pending' : 'confirmed';
+      try {
+        const [created] = await ctx.db
+          .insert(appointments)
+          .values({ ...input, status })
+          .returning();
+        return created;
+      } catch (err) {
+        const e = err as { code?: string; cause?: { code?: string } };
+        if (e?.code === '23505' || e?.cause?.code === '23505') {
+          throw new TRPCError({ code: 'CONFLICT', message: 'This time slot is already booked' });
+        }
+        throw err;
+      }
+    }),
+
+  // WRITE: staff approves a pending appointment
+  approve: publicProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
+    const [updated] = await ctx.db
+      .update(appointments)
+      .set({ status: 'confirmed' })
+      .where(and(eq(appointments.id, input.id), eq(appointments.status, 'pending')))
+      .returning();
+    if (!updated) throw new TRPCError({ code: 'NOT_FOUND', message: 'No pending appointment with this id' });
+    return updated;
+  }),
+
+  // WRITE: cancel
+  cancel: publicProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
+    const [updated] = await ctx.db
+      .update(appointments)
+      .set({ status: 'cancelled' })
+      .where(and(eq(appointments.id, input.id), ne(appointments.status, 'cancelled')))
+      .returning();
+    if (!updated) throw new TRPCError({ code: 'NOT_FOUND', message: 'Appointment not found or already cancelled' });
+    return updated;
+  }),
+});
