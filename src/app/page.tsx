@@ -1,8 +1,11 @@
-export default function Home() {
+// Server component: no hooks here. Each section is a client component that loads its own data.
+import { PageShell } from '@/components/ui/PageShell';
+import { StatsRow } from '@/components/dashboard/StatsRow';
+
+export default function DashboardPage() {
   return (
-    <main className="mx-auto max-w-6xl px-6 py-16">
-      <h1 className="text-2xl font-semibold text-slate-900">Pitstop AI</h1>
-      <p className="mt-2 text-slate-500">AI booking assistant for a car workshop. Work in progress.</p>
-    </main>
+    <PageShell>
+      <StatsRow />
+    </PageShell>
   );
 }
