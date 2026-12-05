@@ -1,0 +1,244 @@
+'use client';
+
+import { useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { formatDistanceToNowStrict } from 'date-fns';
+import { useTRPC } from '@/trpc/client';
+import type { Appointment } from '@/trpc/types';
+import { SERVICE_LABEL, STATUS_STYLE, formatDay, formatTime } from '@/lib/appointments';
+import type { Sort, SortColumn } from '@/lib/sort';
+import { Avatar } from '@/components/ui/Avatar';
+import { inputClass } from '@/components/ui/TextField';
+import { CancelButton } from './CancelButton';
+import { PendingActions } from './PendingActions';
+
+// Preset filters. Default "Active" = everything that is still going to happen.
+const FILTERS: { label: string; statuses?: Appointment['status'][] }[] = [
+  { label: 'Active', statuses: ['pending', 'confirmed'] },
+  { label: 'Pending', statuses: ['pending'] }, // AI bookings waiting for staff
+  { label: 'Done', statuses: ['done'] },
+  { label: 'Cancelled', statuses: ['cancelled'] },
+  { label: 'All' }, // no statuses → no filter
+];
+
+// ONE list of columns → header and rows are built from it, so they can never get out of sync.
+// Add a column = add one entry here.
+type Column = {
+  label: string;
+  sortBy?: SortColumn; // clickable header if set
+  className?: string; // applied to <th> and <td>, e.g. "hidden lg:table-cell"
+  cell: (a: Appointment) => React.ReactNode;
+};
+
+const COLUMNS: Column[] = [
+  {
+    label: 'Appointment',
+    sortBy: 'startsAt',
+    className: 'whitespace-nowrap',
+    cell: (a) => (
+      <>
+        <p className="font-medium text-slate-900">{formatDay(a.startsAt)}</p>
+        <p className="text-slate-500">
+          {formatTime(a.startsAt)} · {SERVICE_LABEL[a.service]}
+        </p>
+      </>
+    ),
+  },
+  {
+    label: 'Customer',
+    sortBy: 'customer',
+    cell: (a) => (
+      <div className="flex max-w-xs items-center gap-3">
+        <Avatar name={a.customer.name} />
+        <div className="min-w-0">
+          <p className="flex items-center gap-2 font-medium text-slate-900">
+            <span className="truncate">{a.customer.name}</span>
+            {a.source === 'ai' && (
+              <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 ring-1 ring-violet-200">
+                AI
+              </span>
+            )}
+          </p>
+          <p className="truncate text-slate-500">
+            {a.customer.car} · {a.customer.phone}
+          </p>
+        </div>
+      </div>
+    ),
+  },
+  {
+    label: 'Status',
+    cell: (a) => (
+      <span className={`rounded-md px-2 py-0.5 text-xs font-medium capitalize ring-1 ${STATUS_STYLE[a.status]}`}>
+        {a.status}
+      </span>
+    ),
+  },
+  {
+    label: 'Booked',
+    sortBy: 'createdAt',
+    className: 'hidden whitespace-nowrap text-slate-500 lg:table-cell',
+    cell: (a) => (
+      <span title={a.createdAt.toLocaleString('de-AT')}>
+        {formatDistanceToNowStrict(a.createdAt, { addSuffix: true })}
+      </span>
+    ),
+  },
+  {
+    label: 'Actions',
+    className: 'whitespace-nowrap text-right',
+    cell: (a) => (
+      <>
+        {a.status === 'pending' && <PendingActions appointment={a} />}
+        {/* Date.now() only runs for real rows (in the browser), not during the server prerender */}
+        {a.status === 'confirmed' && a.startsAt.getTime() > Date.now() && <CancelButton appointment={a} />}
+      </>
+    ),
+  },
+];
+
+export function AppointmentsTable() {
+  const trpc = useTRPC();
+  const [filter, setFilter] = useState(FILTERS[0]);
+  const [search, setSearch] = useState('');
+  const [service, setService] = useState<Appointment['service'] | ''>(''); // '' = all services
+  const [sort, setSort] = useState<Sort>({ by: 'createdAt', dir: 'desc' }); // newest booking first
+
+  // Filtering, searching and sorting all happen in the database
+  const { data: rows = [], isError } = useQuery(
+    trpc.appointment.list.queryOptions(
+      {
+        statuses: filter.statuses,
+        services: service ? [service] : undefined,
+        search: search.trim() || undefined,
+        sortBy: sort.by,
+        sortDir: sort.dir,
+      },
+      { placeholderData: keepPreviousData }, // keep old rows on screen while the new ones load
+    ),
+  );
+
+  // Same query as StatsRow → shared cache, no extra request
+  const { data: stats } = useQuery(trpc.appointment.stats.queryOptions());
+
+  // Same column → flip direction; new column → start descending
+  const toggleSort = (by: SortColumn) =>
+    setSort((current) => ({ by, dir: current.by === by && current.dir === 'desc' ? 'asc' : 'desc' }));
+
+  return (
+    <section className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+      {/* Toolbar: title, filters, service, search */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="font-semibold text-slate-900">Appointments</h2>
+          <div className="flex gap-1 rounded-lg bg-slate-100 p-1">
+            {FILTERS.map((f) => (
+              <button
+                key={f.label}
+                type="button"
+                onClick={() => setFilter(f)}
+                className={`rounded-md px-3 py-1 text-sm ${
+                  filter.label === f.label
+                    ? 'bg-white font-medium text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {f.label}
+                {f.label === 'Pending' && !!stats?.pending && (
+                  <span className="ml-1.5 rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                    {stats.pending}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex w-full gap-2 sm:w-auto">
+          <select
+            value={service}
+            onChange={(e) => setService(e.target.value as Appointment['service'] | '')}
+            aria-label="Filter by service"
+            className={`${inputClass} sm:w-40`}
+          >
+            <option value="">All services</option>
+            {Object.entries(SERVICE_LABEL).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search customer or phone…"
+            aria-label="Search customer or phone"
+            className={`${inputClass} sm:w-64`}
+          />
+        </div>
+      </div>
+
+      {isError && <p className="px-5 py-4 text-sm text-rose-600">Could not load appointments.</p>}
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+            <tr>
+              {COLUMNS.map((column) => (
+                <HeaderCell key={column.label} column={column} sort={sort} onSort={toggleSort} />
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map((a) => (
+              <tr key={a.id} className="hover:bg-slate-50/60">
+                {COLUMNS.map((column) => (
+                  <td key={column.label} className={`px-4 py-3 ${column.className ?? ''}`}>
+                    {column.cell(a)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+            {!isError && rows.length === 0 && (
+              <tr>
+                <td colSpan={COLUMNS.length} className="px-4 py-8 text-center text-slate-500">
+                  No appointments.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+// Header cell: plain text, or a button with an arrow if the column is sortable
+function HeaderCell({ column, sort, onSort }: { column: Column; sort: Sort; onSort: (by: SortColumn) => void }) {
+  const base = `px-4 py-3 font-medium ${column.className ?? ''}`;
+  const { sortBy } = column;
+
+  if (!sortBy) {
+    // The actions column has no visible title, but screen readers still get one
+    return (
+      <th className={base}>
+        <span className={column.label === 'Actions' ? 'sr-only' : ''}>{column.label}</span>
+      </th>
+    );
+  }
+
+  const active = sort.by === sortBy;
+  const arrow = !active ? '↕' : sort.dir === 'asc' ? '↑' : '↓';
+
+  return (
+    <th className={base} aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <button
+        type="button"
+        onClick={() => onSort(sortBy)}
+        className={`inline-flex items-center gap-1 uppercase tracking-wide hover:text-slate-900 ${active ? 'text-slate-900' : ''}`}
+      >
+        {column.label}
+        <span className={active ? '' : 'text-slate-300'}>{arrow}</span>
+      </button>
+    </th>
+  );
+}
