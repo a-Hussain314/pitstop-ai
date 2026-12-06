@@ -4,13 +4,13 @@ import { relations, sql } from 'drizzle-orm';
 
 // Building blocks for PostgreSQL tables and column types.
 import {
-  pgTable,      // creates a table
-  pgEnum,       // creates a list of allowed values (an enum type in Postgres)
-  serial,       // auto-incrementing integer: 1, 2, 3...
-  integer,      // whole number
-  text,         // string of any length
-  timestamp,    // date + time
-  uniqueIndex,  // rule that prevents duplicate values in a column
+  pgTable, // creates a table
+  pgEnum, // creates a list of allowed values (an enum type in Postgres)
+  serial, // auto-incrementing integer: 1, 2, 3...
+  integer, // whole number
+  text, // string of any length
+  timestamp, // date + time
+  uniqueIndex, // rule that prevents duplicate values in a column
 } from 'drizzle-orm/pg-core';
 
 // ─────────────────────────────────────────────────────────────
@@ -21,24 +21,14 @@ import {
 
 // Which service the customer booked.
 // First argument = name of the enum type inside Postgres.
-export const serviceEnum = pgEnum('service', [
-  'oil_change',
-  'tire_change',
-  'inspection',
-  'repair',
-]);
+export const serviceEnum = pgEnum('service', ['oil_change', 'tire_change', 'inspection', 'repair']);
 
 // Lifecycle of an appointment:
 // pending   -> proposed (e.g. by the AI), waiting for staff approval
 // confirmed -> approved by a staff member
 // done      -> the car was serviced
 // cancelled -> cancelled by staff or customer
-export const statusEnum = pgEnum('appointment_status', [
-  'pending',
-  'confirmed',
-  'done',
-  'cancelled',
-]);
+export const statusEnum = pgEnum('appointment_status', ['pending', 'confirmed', 'done', 'cancelled']);
 
 // Who created the appointment: a staff member or the AI assistant.
 // Useful later for stats like "how many bookings did the AI handle?"
