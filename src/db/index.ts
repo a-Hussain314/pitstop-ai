@@ -10,7 +10,7 @@ import * as schema from './schema';
 
 // Open a connection using the URL from the .env file.
 // The `!` tells TypeScript: "I'm sure this value exists, don't complain that it might be undefined."
-const client = postgres(process.env.DATABASE_URL!);
+const client = postgres(process.env.DATABASE_URL!, { prepare: false });
 
 // Wrap the connection with Drizzle.
 // Passing { schema } is what enables the relational queries:
