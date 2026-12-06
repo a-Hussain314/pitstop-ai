@@ -3,6 +3,7 @@
 import { useActionState } from 'react';
 import { login, type LoginState } from './actions';
 import { TextField } from '@/components/ui/TextField';
+import { PasswordField } from '@/components/ui/PasswordField';
 import { buttonPrimary } from '@/components/ui/Modal';
 
 export default function LoginPage() {
@@ -23,7 +24,7 @@ export default function LoginPage() {
         <form action={formAction} className="space-y-4 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
           <h1 className="text-lg font-semibold text-slate-900">Staff login</h1>
           <TextField label="Username" name="username" autoComplete="username" required autoFocus />
-          <TextField label="Password" name="password" type="password" autoComplete="current-password" required />
+          <PasswordField label="Password" name="password" autoComplete="current-password" required />
 
           {state.error && (
             <p role="alert" className="text-sm text-rose-600">
