@@ -12,7 +12,7 @@ export function errorMessage(error: unknown): string {
   const code: string | undefined = error.data?.code;
   const message = error.message.trim();
 
-  if (code === 'CONFLICT' || code === 'NOT_FOUND') return message;
+  if (code === 'CONFLICT' || code === 'NOT_FOUND' || code === 'UNAUTHORIZED') return message;
   if (code === 'BAD_REQUEST') {
     const isZodDump = message.startsWith('[') || message.startsWith('{');
     return isZodDump ? 'Please check the input and try again.' : message;

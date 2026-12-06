@@ -19,3 +19,21 @@ export function isWorkingDay(date: string): boolean {
   const isoWeekday = Number(formatInTimeZone(workshopTime(date, 12), WORKSHOP_TZ, 'i'));
   return WORKING_DAYS.includes(isoWeekday);
 }
+
+// Any moment → its calendar day in Vienna, e.g. "2026-12-10"
+export function workshopDate(moment: Date): string {
+  return formatInTimeZone(moment, WORKSHOP_TZ, 'yyyy-MM-dd');
+}
+
+// Is this moment a real bookable slot? Working day, opening hours, exactly on the hour.
+export function isWorkshopSlot(moment: Date): boolean {
+  const [hour, minute, second] = formatInTimeZone(moment, WORKSHOP_TZ, 'H:m:s').split(':').map(Number);
+  return (
+    isWorkingDay(workshopDate(moment)) &&
+    hour >= OPEN_HOUR &&
+    hour < CLOSE_HOUR &&
+    minute === 0 &&
+    second === 0 &&
+    moment.getMilliseconds() === 0
+  );
+}

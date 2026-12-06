@@ -1,11 +1,30 @@
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { and, asc, desc, eq, gte, ilike, inArray, lt, ne, or, type SQL } from 'drizzle-orm';
-import { createTRPCRouter, publicProcedure } from '../trpc';
+import { createTRPCRouter, protectedProcedure } from '../trpc';
 import { appointments, customers, serviceEnum, statusEnum } from '@/db/schema';
-import { CLOSE_HOUR, OPEN_HOUR, isWorkingDay, workshopTime } from '@/lib/time';
+import { CLOSE_HOUR, OPEN_HOUR, isWorkingDay, isWorkshopSlot, workshopTime } from '@/lib/time';
 import { looksLikePhone, normalizePhone } from '@/lib/phone';
 import { SORT_COLUMNS, SORT_DIRECTIONS, type SortColumn } from '@/lib/sort';
+
+// Shared rule for book + update: the server decides what a valid slot is, never the UI.
+function assertBookableSlot(startsAt: Date) {
+  if (startsAt.getTime() < Date.now()) {
+    throw new TRPCError({ code: 'BAD_REQUEST', message: 'Cannot book in the past' });
+  }
+  if (!isWorkshopSlot(startsAt)) {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: 'Pick a full hour within opening hours (Mon–Fri, 08:00–16:00)',
+    });
+  }
+}
+
+// Postgres error 23505 = unique violation → here: the slot is already taken (partial unique index)
+function isSlotTaken(err: unknown): boolean {
+  const e = err as { code?: string; cause?: { code?: string } };
+  return e?.code === '23505' || e?.cause?.code === '23505';
+}
 
 // Sort name from the client → real database column
 const ORDER_BY_COLUMN = {
@@ -21,7 +40,7 @@ export const appointmentRouter = createTRPCRouter({
   //   list({ services: ['tire_change'] })                   → only these services
   //   list({ search: 'huber' })                             → customer name or phone contains "huber"
   //   list({ sortBy: 'startsAt', sortDir: 'asc' })          → soonest appointment first
-  list: publicProcedure
+  list: protectedProcedure
     .input(
       z
         .object({
@@ -68,7 +87,7 @@ export const appointmentRouter = createTRPCRouter({
     }),
 
   // READ: KPI numbers for the dashboard, counted by the database
-  stats: publicProcedure.query(async ({ ctx }) => {
+  stats: protectedProcedure.query(async ({ ctx }) => {
     const now = new Date();
     const weekAhead = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
@@ -91,7 +110,7 @@ export const appointmentRouter = createTRPCRouter({
   }),
 
   // READ: free 1-hour slots on a day in WORKSHOP time, e.g. { date: "2026-12-10" }
-  availableSlots: publicProcedure
+  availableSlots: protectedProcedure
     .input(z.object({ date: z.iso.date() })) // "YYYY-MM-DD" AND a real day (2026-02-31 is rejected)
     .query(async ({ ctx, input }) => {
       if (!isWorkingDay(input.date)) return []; // weekend → closed
@@ -118,20 +137,18 @@ export const appointmentRouter = createTRPCRouter({
     }),
 
   // WRITE: book. Staff -> confirmed, AI -> pending (needs approval)
-  book: publicProcedure
+  book: protectedProcedure
     .input(
       z.object({
         customerId: z.number().int().positive(),
         service: z.enum(serviceEnum.enumValues),
         startsAt: z.coerce.date(),
         source: z.enum(['staff', 'ai']).default('staff'),
-        notes: z.string().max(500).optional(),
+        notes: z.string().trim().max(500).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      if (input.startsAt.getTime() < Date.now()) {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Cannot book in the past' });
-      }
+      assertBookableSlot(input.startsAt);
       const status = input.source === 'ai' ? 'pending' : 'confirmed';
       try {
         const [created] = await ctx.db
@@ -140,16 +157,41 @@ export const appointmentRouter = createTRPCRouter({
           .returning();
         return created;
       } catch (err) {
-        const e = err as { code?: string; cause?: { code?: string } };
-        if (e?.code === '23505' || e?.cause?.code === '23505') {
-          throw new TRPCError({ code: 'CONFLICT', message: 'This time slot is already booked' });
+        if (isSlotTaken(err)) throw new TRPCError({ code: 'CONFLICT', message: 'This time slot is already booked' });
+        throw err;
+      }
+    }),
+
+  // WRITE: staff edits service, time or notes of a pending/confirmed appointment (status stays the same)
+  update: protectedProcedure
+    .input(
+      z.object({
+        id: z.number().int().positive(),
+        service: z.enum(serviceEnum.enumValues),
+        startsAt: z.coerce.date(),
+        notes: z.string().trim().max(500),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      assertBookableSlot(input.startsAt);
+      try {
+        const [updated] = await ctx.db
+          .update(appointments)
+          .set({ service: input.service, startsAt: input.startsAt, notes: input.notes || null })
+          .where(and(eq(appointments.id, input.id), inArray(appointments.status, ['pending', 'confirmed'])))
+          .returning();
+        if (!updated) {
+          throw new TRPCError({ code: 'NOT_FOUND', message: 'Only pending or confirmed appointments can be edited' });
         }
+        return updated;
+      } catch (err) {
+        if (isSlotTaken(err)) throw new TRPCError({ code: 'CONFLICT', message: 'This time slot is already booked' });
         throw err;
       }
     }),
 
   // WRITE: staff approves a pending appointment
-  approve: publicProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
+  approve: protectedProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
     const [updated] = await ctx.db
       .update(appointments)
       .set({ status: 'confirmed' })
@@ -160,7 +202,7 @@ export const appointmentRouter = createTRPCRouter({
   }),
 
   // WRITE: cancel
-  cancel: publicProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
+  cancel: protectedProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
     const [updated] = await ctx.db
       .update(appointments)
       .set({ status: 'cancelled' })

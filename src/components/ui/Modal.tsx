@@ -6,14 +6,17 @@ import { createPortal } from 'react-dom';
 type Props = {
   onClose: () => void; // Escape, click on the backdrop, or the caller's own buttons
   labelledBy?: string; // id of the title → screen readers announce it
+  size?: 'md' | 'lg'; // md = confirmations, details; lg = forms with two columns
   children: React.ReactNode;
 };
+
+const WIDTH = { md: 'max-w-md', lg: 'max-w-2xl' };
 
 // Render it only while open:  {open && <Modal …>…</Modal>}
 // - createPortal → the dialog lives directly in <body>, so it never inherits styles
 //   from where it is used (e.g. a right-aligned, no-wrap table cell)
 // - native <dialog> + showModal() → Escape closes, focus stays inside, page behind is inert
-export function Modal({ onClose, labelledBy, children }: Props) {
+export function Modal({ onClose, labelledBy, size = 'md', children }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -26,7 +29,7 @@ export function Modal({ onClose, labelledBy, children }: Props) {
       aria-labelledby={labelledBy}
       onClose={onClose}
       onClick={(e) => e.target === e.currentTarget && onClose()} // click on the backdrop
-      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl bg-white p-6 text-slate-900 shadow-xl backdrop:bg-slate-900/40"
+      className={`m-auto w-[calc(100%-2rem)] ${WIDTH[size]} rounded-xl bg-white p-6 text-slate-900 shadow-xl backdrop:bg-slate-900/40`}
     >
       {children}
     </dialog>,

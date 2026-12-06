@@ -1,33 +1,29 @@
 import { z } from 'zod';
 import { asc, ilike, or } from 'drizzle-orm';
-import { createTRPCRouter, publicProcedure } from '../trpc';
+import { createTRPCRouter, protectedProcedure } from '../trpc';
 import { customers } from '@/db/schema';
 import { TRPCError } from '@trpc/server';
 import { looksLikePhone, normalizePhone } from '@/lib/phone';
 
 export const customerRouter = createTRPCRouter({
   // READ: all customers sorted by name
-  list: publicProcedure.query(({ ctx }) =>
-    ctx.db.select().from(customers).orderBy(asc(customers.name)),
-  ),
+  list: protectedProcedure.query(({ ctx }) => ctx.db.select().from(customers).orderBy(asc(customers.name))),
 
   // READ: search by name or phone (staff booking form only; the AI never reads customer data)
-  search: publicProcedure
-    .input(z.object({ query: z.string().min(2) }))
-    .query(({ ctx, input }) => {
-      // "0660 12" → "+4366012", so it matches numbers stored as "+43660…"
-      const text = looksLikePhone(input.query) ? normalizePhone(input.query) : input.query;
-      const pattern = `%${text}%`;
-      return ctx.db
-        .select()
-        .from(customers)
-        .where(or(ilike(customers.name, pattern), ilike(customers.phone, pattern)))
-        .orderBy(asc(customers.name)) // predictable order: alphabetical
-        .limit(8); // enough to pick from; type more to narrow down
-    }),
+  search: protectedProcedure.input(z.object({ query: z.string().min(2) })).query(({ ctx, input }) => {
+    // "0660 12" → "+4366012", so it matches numbers stored as "+43660…"
+    const text = looksLikePhone(input.query) ? normalizePhone(input.query) : input.query;
+    const pattern = `%${text}%`;
+    return ctx.db
+      .select()
+      .from(customers)
+      .where(or(ilike(customers.name, pattern), ilike(customers.phone, pattern)))
+      .orderBy(asc(customers.name)) // predictable order: alphabetical
+      .limit(8); // enough to pick from; type more to narrow down
+  }),
 
   // WRITE: add a new customer (used by the staff booking form)
-  create: publicProcedure
+  create: protectedProcedure
     .input(
       z.object({
         name: z.string().trim().min(2).max(100),

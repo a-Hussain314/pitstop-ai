@@ -1,10 +1,25 @@
-import { initTRPC } from '@trpc/server';
+import { initTRPC, TRPCError } from '@trpc/server';
 import superjson from 'superjson';
 import { db } from '@/db';
+import { SESSION_COOKIE, isValidSession } from './session';
+
+// Read one cookie from the raw "Cookie" header: "a=1; pitstop_session=abc" → "abc"
+function readCookie(headers: Headers, name: string): string | undefined {
+  return headers
+    .get('cookie')
+    ?.split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${name}=`))
+    ?.slice(name.length + 1);
+}
 
 // Context: created for every request. Available as `ctx` in every procedure.
 export const createTRPCContext = async (opts: { headers: Headers }) => {
-  return { db, headers: opts.headers };
+  return {
+    db,
+    headers: opts.headers,
+    isLoggedIn: isValidSession(readCookie(opts.headers, SESSION_COOKIE)),
+  };
 };
 
 type Context = Awaited<ReturnType<typeof createTRPCContext>>;
@@ -26,3 +41,10 @@ const timingMiddleware = t.middleware(async ({ path, type, next }) => {
 export const createTRPCRouter = t.router;
 export const createCallerFactory = t.createCallerFactory;
 export const publicProcedure = t.procedure.use(timingMiddleware);
+
+// Staff-only procedures: no valid session cookie → UNAUTHORIZED, the procedure never runs.
+// (The AI chat will use its own public procedures later.)
+export const protectedProcedure = publicProcedure.use(({ ctx, next }) => {
+  if (!ctx.isLoggedIn) throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Please log in again' });
+  return next();
+});

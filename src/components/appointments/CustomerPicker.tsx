@@ -6,7 +6,7 @@ import { useTRPC } from '@/trpc/client';
 import type { RouterOutputs } from '@/trpc/types';
 import { looksLikePhone } from '@/lib/phone';
 import { TextField } from '@/components/ui/TextField';
-import { NewCustomerDialog } from './NewCustomerDialog';
+import { NewCustomerFields } from './NewCustomerFields';
 
 export type Customer = RouterOutputs['customer']['search'][number];
 
@@ -15,11 +15,11 @@ type Props = {
   onChange: (customer: Customer | null) => void;
 };
 
-// Find an existing customer by name or phone, or create a new one, without leaving the form
+// Find an existing customer by name or phone, or create a new one right here (no second modal)
 export function CustomerPicker({ value, onChange }: Props) {
   const trpc = useTRPC();
   const [search, setSearch] = useState('');
-  const [showDialog, setShowDialog] = useState(false);
+  const [creating, setCreating] = useState(false); // search ↔ new-customer fields
 
   // The procedure requires at least 2 characters
   const { data: results } = useQuery(
@@ -29,7 +29,7 @@ export function CustomerPicker({ value, onChange }: Props) {
   const select = (customer: Customer) => {
     onChange(customer);
     setSearch(''); // so "Change" starts with an empty search
-    setShowDialog(false);
+    setCreating(false);
   };
 
   // A customer is picked → show it instead of the search
@@ -49,6 +49,18 @@ export function CustomerPicker({ value, onChange }: Props) {
     );
   }
 
+  // "+ New customer" was clicked → the fields replace the search
+  if (creating) {
+    return (
+      <NewCustomerFields
+        // What staff typed goes into the right field
+        initial={looksLikePhone(search) ? { name: '', phone: search } : { name: search, phone: '' }}
+        onCreated={select}
+        onCancel={() => setCreating(false)}
+      />
+    );
+  }
+
   return (
     <div className="relative">
       <TextField
@@ -60,6 +72,7 @@ export function CustomerPicker({ value, onChange }: Props) {
 
       {search.length >= 2 && results && (
         <ul className="absolute z-10 mt-1 w-full overflow-hidden rounded-lg bg-white shadow-lg ring-1 ring-slate-200">
+          {results.length === 0 && <li className="px-3 py-2 text-sm text-slate-500">No customer found</li>}
           {results.map((c) => (
             <li key={c.id}>
               <button
@@ -74,7 +87,7 @@ export function CustomerPicker({ value, onChange }: Props) {
           <li className="border-t border-slate-100">
             <button
               type="button"
-              onClick={() => setShowDialog(true)}
+              onClick={() => setCreating(true)}
               className="block w-full px-3 py-2 text-left text-sm font-medium text-slate-900 hover:bg-slate-50"
             >
               + New customer
@@ -83,14 +96,6 @@ export function CustomerPicker({ value, onChange }: Props) {
         </ul>
       )}
 
-      {showDialog && (
-        <NewCustomerDialog
-          // What staff typed goes into the right field
-          initial={looksLikePhone(search) ? { name: '', phone: search } : { name: search, phone: '' }}
-          onCreated={select} // the new customer is picked right away
-          onClose={() => setShowDialog(false)}
-        />
-      )}
     </div>
   );
 }

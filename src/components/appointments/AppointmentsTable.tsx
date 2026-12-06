@@ -11,6 +11,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { inputClass } from '@/components/ui/TextField';
 import { CancelButton } from './CancelButton';
 import { PendingActions } from './PendingActions';
+import { AppointmentDetailsDialog } from './AppointmentDetailsDialog';
 
 // Preset filters. Default "Active" = everything that is still going to happen.
 const FILTERS: { label: string; statuses?: Appointment['status'][] }[] = [
@@ -53,6 +54,7 @@ const COLUMNS: Column[] = [
         <div className="min-w-0">
           <p className="flex items-center gap-2 font-medium text-slate-900">
             <span className="truncate">{a.customer.name}</span>
+            {a.notes && <NoteIcon title={a.notes} />}
             {a.source === 'ai' && (
               <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 ring-1 ring-violet-200">
                 AI
@@ -88,11 +90,12 @@ const COLUMNS: Column[] = [
     label: 'Actions',
     className: 'whitespace-nowrap text-right',
     cell: (a) => (
-      <>
+      // Clicks and keys here (incl. inside their confirm dialogs) must not open the row's details
+      <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
         {a.status === 'pending' && <PendingActions appointment={a} />}
         {/* Date.now() only runs for real rows (in the browser), not during the server prerender */}
         {a.status === 'confirmed' && a.startsAt.getTime() > Date.now() && <CancelButton appointment={a} />}
-      </>
+      </div>
     ),
   },
 ];
@@ -103,6 +106,7 @@ export function AppointmentsTable() {
   const [search, setSearch] = useState('');
   const [service, setService] = useState<Appointment['service'] | ''>(''); // '' = all services
   const [sort, setSort] = useState<Sort>({ by: 'createdAt', dir: 'desc' }); // newest booking first
+  const [selected, setSelected] = useState<Appointment | null>(null); // row whose details dialog is open
 
   // Filtering, searching and sorting all happen in the database
   const { data: rows = [], isError } = useQuery(
@@ -126,11 +130,10 @@ export function AppointmentsTable() {
     setSort((current) => ({ by, dir: current.by === by && current.dir === 'desc' ? 'asc' : 'desc' }));
 
   return (
-    <section className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
-      {/* Toolbar: title, filters, service, search */}
+    <section aria-label="Appointments" className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+      {/* Toolbar: filters, service, search (the page title sits above, with the New appointment button) */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
         <div className="flex flex-wrap items-center gap-3">
-          <h2 className="font-semibold text-slate-900">Appointments</h2>
           <div className="flex gap-1 rounded-lg bg-slate-100 p-1">
             {FILTERS.map((f) => (
               <button
@@ -190,7 +193,20 @@ export function AppointmentsTable() {
           </thead>
           <tbody className="divide-y divide-slate-100">
             {rows.map((a) => (
-              <tr key={a.id} className="hover:bg-slate-50/60">
+              <tr
+                key={a.id}
+                onClick={() => setSelected(a)}
+                // Keyboard: Tab to the row, Enter/Space opens it (only when the row itself has focus)
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    setSelected(a);
+                  }
+                }}
+                aria-label={`Open appointment of ${a.customer.name}`}
+                className="cursor-pointer outline-none hover:bg-slate-50/60 focus-visible:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-400"
+              >
                 {COLUMNS.map((column) => (
                   <td key={column.label} className={`px-4 py-3 ${column.className ?? ''}`}>
                     {column.cell(a)}
@@ -208,6 +224,8 @@ export function AppointmentsTable() {
           </tbody>
         </table>
       </div>
+
+      {selected && <AppointmentDetailsDialog appointment={selected} onClose={() => setSelected(null)} />}
     </section>
   );
 }
@@ -240,5 +258,16 @@ function HeaderCell({ column, sort, onSort }: { column: Column; sort: Sort; onSo
         <span className={active ? '' : 'text-slate-300'}>{arrow}</span>
       </button>
     </th>
+  );
+}
+
+// Small "has notes" marker; hovering shows the note
+function NoteIcon({ title }: { title: string }) {
+  return (
+    <span title={title} aria-label="Has notes" className="shrink-0 text-slate-400">
+      <svg viewBox="0 0 20 20" fill="currentColor" className="size-3.5" aria-hidden>
+        <path d="M4 3a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8.4a2 2 0 0 0-.6-1.4l-3.4-3.4A2 2 0 0 0 12.6 3H4Zm2 6h8v1.5H6V9Zm0 3h5v1.5H6V12Z" />
+      </svg>
+    </span>
   );
 }
