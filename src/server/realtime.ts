@@ -33,7 +33,6 @@ type Realtime = {
 // Without this, `globalThis.realtime` is an error: TypeScript doesn't know that property.
 declare global {
   // `var` (not let/const) is required here: only `var` adds a property to globalThis
-  // eslint-disable-next-line no-var
   var realtime: Realtime | undefined;
 }
 
@@ -72,11 +71,23 @@ export async function notifyAppointmentsChanged(change: AppointmentChange) {
 // postgres.js keeps the LISTEN on its own connection and reconnects by itself if it drops.
 export function startListening() {
   if (realtime.listening == null) {
-    realtime.listening = realtime.sql.listen(APPOINTMENTS_CHANNEL, (payload) => {
-      // payload is a plain string → JSON.parse gives `any` → `as` tells TypeScript its shape
-      const change = JSON.parse(payload) as AppointmentChange;
-      realtime.events.emit('change', change);
-    });
+    realtime.listening = realtime.sql
+      .listen(APPOINTMENTS_CHANNEL, (payload) => {
+        // A malformed signal (e.g. a manual NOTIFY) must not break the connection → log and ignore
+        try {
+          // payload is a plain string → JSON.parse gives `any` → `as` tells TypeScript its shape
+          const change = JSON.parse(payload) as AppointmentChange;
+          realtime.events.emit('change', change);
+        } catch (err) {
+          console.error('❌ realtime: ignored a malformed signal', payload, err);
+        }
+      })
+      .catch((err: unknown) => {
+        // The first connect failed (e.g. the database was waking up).
+        // Forget the failed promise, so the next tab tries again instead of failing forever.
+        realtime.listening = undefined;
+        throw err;
+      });
   }
   return realtime.listening;
 }
