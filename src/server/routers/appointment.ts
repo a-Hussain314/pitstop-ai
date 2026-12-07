@@ -1,3 +1,4 @@
+
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { and, asc, desc, eq, gte, ilike, inArray, lt, ne, or, type SQL } from 'drizzle-orm';
@@ -6,6 +7,8 @@ import { appointments, customers, serviceEnum, statusEnum } from '@/db/schema';
 import { CLOSE_HOUR, OPEN_HOUR, isWorkingDay, isWorkshopSlot, workshopTime } from '@/lib/time';
 import { looksLikePhone, normalizePhone } from '@/lib/phone';
 import { SORT_COLUMNS, SORT_DIRECTIONS, type SortColumn } from '@/lib/sort';
+import { appointmentEvents, notifyAppointmentsChanged, startListening, type AppointmentChange } from '../realtime';
+import { on } from 'node:events';
 
 // Shared rule for book + update: the server decides what a valid slot is, never the UI.
 function assertBookableSlot(startsAt: Date) {
@@ -155,6 +158,7 @@ export const appointmentRouter = createTRPCRouter({
           .insert(appointments)
           .values({ ...input, status })
           .returning();
+        await notifyAppointmentsChanged({ type: 'created', id: created.id, source: created.source, by: ctx.tabId });
         return created;
       } catch (err) {
         if (isSlotTaken(err)) throw new TRPCError({ code: 'CONFLICT', message: 'This time slot is already booked' });
@@ -183,6 +187,7 @@ export const appointmentRouter = createTRPCRouter({
         if (!updated) {
           throw new TRPCError({ code: 'NOT_FOUND', message: 'Only pending or confirmed appointments can be edited' });
         }
+        await notifyAppointmentsChanged({ type: 'updated', id: updated.id, source: updated.source, by: ctx.tabId });
         return updated;
       } catch (err) {
         if (isSlotTaken(err)) throw new TRPCError({ code: 'CONFLICT', message: 'This time slot is already booked' });
@@ -198,6 +203,7 @@ export const appointmentRouter = createTRPCRouter({
       .where(and(eq(appointments.id, input.id), eq(appointments.status, 'pending')))
       .returning();
     if (!updated) throw new TRPCError({ code: 'NOT_FOUND', message: 'No pending appointment with this id' });
+    await notifyAppointmentsChanged({ type: 'approved', id: updated.id, source: updated.source, by: ctx.tabId });
     return updated;
   }),
 
@@ -209,6 +215,20 @@ export const appointmentRouter = createTRPCRouter({
       .where(and(eq(appointments.id, input.id), ne(appointments.status, 'cancelled')))
       .returning();
     if (!updated) throw new TRPCError({ code: 'NOT_FOUND', message: 'Appointment not found or already cancelled' });
+    await notifyAppointmentsChanged({ type: 'cancelled', id: updated.id, source: updated.source, by: ctx.tabId });
     return updated;
+  }),
+
+  // REALTIME: keeps an open line (SSE) to the browser and sends every appointment change down it.
+  // protectedProcedure → only logged-in staff can open it.
+  onChange: protectedProcedure.subscription(async function* ({ signal }) {
+    // Make sure this server is listening to Postgres (only the first call really starts it)
+    await startListening();
+
+    // Wait for the next 'change' event, send it to the browser, wait again ... forever.
+    // `signal` fires when the tab closes → the loop stops and the listener is removed.
+    for await (const [change] of on(appointmentEvents, 'change', { signal })) {
+      yield change as AppointmentChange;
+    }
   }),
 });
