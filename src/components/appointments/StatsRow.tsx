@@ -8,7 +8,16 @@ export function StatsRow() {
   const trpc = useTRPC();
   const { data, isPending, isError } = useQuery(trpc.appointment.stats.queryOptions());
 
-  if (isPending) return <div className="h-24 animate-pulse rounded-2xl bg-slate-200/60" />;
+  // Loading: three placeholders with the real cards' size → nothing jumps when the numbers arrive
+  if (isPending) {
+    return (
+      <div className="grid gap-4 sm:grid-cols-3">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="h-[100px] animate-pulse rounded-2xl bg-slate-200/60" />
+        ))}
+      </div>
+    );
+  }
   if (isError) return <p className="text-sm text-rose-600">Could not load stats.</p>;
 
   return (

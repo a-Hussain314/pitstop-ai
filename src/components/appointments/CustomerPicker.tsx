@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTRPC } from '@/trpc/client';
 import type { RouterOutputs } from '@/trpc/types';
 import { looksLikePhone } from '@/lib/phone';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { TextField } from '@/components/ui/TextField';
 import { NewCustomerFields } from './NewCustomerFields';
 
@@ -21,10 +22,9 @@ export function CustomerPicker({ value, onChange }: Props) {
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false); // search ↔ new-customer fields
 
-  // The procedure requires at least 2 characters
-  const { data: results } = useQuery(
-    trpc.customer.search.queryOptions({ query: search }, { enabled: search.length >= 2 }),
-  );
+  // Ask the server only when typing pauses; the procedure requires at least 2 characters
+  const query = useDebouncedValue(search.trim());
+  const { data: results } = useQuery(trpc.customer.search.queryOptions({ query }, { enabled: query.length >= 2 }));
 
   const select = (customer: Customer) => {
     onChange(customer);
@@ -70,7 +70,7 @@ export function CustomerPicker({ value, onChange }: Props) {
         placeholder="Name or phone…"
       />
 
-      {search.length >= 2 && results && (
+      {query.length >= 2 && search.trim().length >= 2 && results && (
         <ul className="absolute z-10 mt-1 w-full overflow-hidden rounded-lg bg-white shadow-lg ring-1 ring-slate-200">
           {results.length === 0 && <li className="px-3 py-2 text-sm text-slate-500">No customer found</li>}
           {results.map((c) => (
@@ -95,7 +95,6 @@ export function CustomerPicker({ value, onChange }: Props) {
           </li>
         </ul>
       )}
-
     </div>
   );
 }

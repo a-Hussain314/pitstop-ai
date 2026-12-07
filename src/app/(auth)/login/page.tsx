@@ -5,6 +5,7 @@ import { login, type LoginState } from './actions';
 import { TextField } from '@/components/ui/TextField';
 import { PasswordField } from '@/components/ui/PasswordField';
 import { buttonPrimary } from '@/components/ui/Modal';
+import { Logo } from '@/components/ui/Logo';
 
 export default function LoginPage() {
   // useActionState: runs the Server Action on submit, gives back its result and a pending flag
@@ -14,7 +15,7 @@ export default function LoginPage() {
     <main className="grid min-h-screen place-items-center bg-slate-50 px-4">
       <div className="w-full max-w-sm">
         <div className="mb-6 flex items-center gap-3">
-          <div className="grid size-10 place-items-center rounded-xl bg-slate-900 font-bold text-white">P</div>
+          <Logo size={40} />
           <div>
             <p className="font-semibold leading-tight text-slate-900">Pitstop AI</p>
             <p className="text-sm text-slate-500">Workshop dashboard</p>

@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTRPC } from '@/trpc/client';
 import { formatTime } from '@/lib/appointments';
@@ -17,6 +18,7 @@ type Props = {
 // Day input + the free 1-hour slots of that day. Used by the booking form and the edit dialog.
 export function SlotPicker({ date, onDateChange, value, onChange, current }: Props) {
   const trpc = useTRPC();
+  const [today] = useState(() => workshopDate(new Date())); // read the clock once; past days can't be picked
   const slotsQuery = useQuery(trpc.appointment.availableSlots.queryOptions({ date }, { enabled: date !== '' }));
 
   const slots = [...(slotsQuery.data ?? [])];
@@ -30,6 +32,7 @@ export function SlotPicker({ date, onDateChange, value, onChange, current }: Pro
       <TextField
         label="Day"
         type="date"
+        min={today}
         value={date}
         onChange={(e) => {
           onDateChange(e.target.value);

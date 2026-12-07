@@ -15,7 +15,9 @@ const WIDTH = { md: 'max-w-md', lg: 'max-w-2xl' };
 // Render it only while open:  {open && <Modal …>…</Modal>}
 // - createPortal → the dialog lives directly in <body>, so it never inherits styles
 //   from where it is used (e.g. a right-aligned, no-wrap table cell)
-// - native <dialog> + showModal() → Escape closes, focus stays inside, page behind is inert
+// - native <dialog> + showModal() → focus stays inside, page behind is inert
+// - Escape asks the parent (onClose) instead of closing by itself, so a parent that says "not now"
+//   (e.g. while a request is running) really keeps the dialog on screen
 export function Modal({ onClose, labelledBy, size = 'md', children }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
 
@@ -27,7 +29,19 @@ export function Modal({ onClose, labelledBy, size = 'md', children }: Props) {
     <dialog
       ref={ref}
       aria-labelledby={labelledBy}
-      onClose={onClose}
+      onCancel={(e) => {
+        e.preventDefault(); // Escape: don't let the browser close it on its own
+        onClose();
+      }}
+      onClose={() => {
+        // Rare: the browser closed it anyway (e.g. Escape pressed twice). Tell the parent, and
+        // if the parent still renders this dialog (it said "not now"), show it again.
+        onClose();
+        requestAnimationFrame(() => {
+          const dialog = ref.current;
+          if (dialog?.isConnected && !dialog.open) dialog.showModal();
+        });
+      }}
       onClick={(e) => e.target === e.currentTarget && onClose()} // click on the backdrop
       className={`m-auto w-[calc(100%-2rem)] ${WIDTH[size]} rounded-xl bg-white p-6 text-slate-900 shadow-xl backdrop:bg-slate-900/40`}
     >

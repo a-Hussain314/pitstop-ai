@@ -7,6 +7,7 @@ import { useTRPC } from '@/trpc/client';
 import type { Appointment } from '@/trpc/types';
 import { SERVICE_LABEL, formatDay, formatTime } from '@/lib/appointments';
 import { errorMessage } from '@/lib/errors';
+import { workshopDate } from '@/lib/time';
 import { useRefreshAppointments } from '@/hooks/useRefreshAppointments';
 import { Modal, buttonPrimary, buttonSecondary } from '@/components/ui/Modal';
 import { inputClass } from '@/components/ui/TextField';
@@ -23,7 +24,7 @@ export function NewAppointmentDialog({ onClose }: { onClose: () => void }) {
 
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [service, setService] = useState<Appointment['service']>('oil_change');
-  const [date, setDate] = useState('');
+  const [date, setDate] = useState(() => workshopDate(new Date())); // start with today (Vienna)
   const [slot, setSlot] = useState<Date | null>(null);
   const [notes, setNotes] = useState('');
 
