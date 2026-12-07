@@ -10,6 +10,9 @@ import * as schema from './schema';
 
 // Open a connection using the URL from the .env file.
 // The `!` tells TypeScript: "I'm sure this value exists, don't complain that it might be undefined."
+// prepare: false → on Vercel we connect through Neon's pooler (PgBouncer in transaction mode),
+// where one request may land on a different database connection than the last one.
+// Not caching prepared statements avoids "prepared statement does not exist" surprises there.
 const client = postgres(process.env.DATABASE_URL!, { prepare: false });
 
 // Wrap the connection with Drizzle.

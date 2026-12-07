@@ -17,7 +17,6 @@ function readCookie(headers: Headers, name: string): string | undefined {
 export const createTRPCContext = async (opts: { headers: Headers }) => {
   return {
     db,
-    headers: opts.headers,
     isLoggedIn: isValidSession(readCookie(opts.headers, SESSION_COOKIE)),
     tabId: opts.headers.get('x-tab-id'), // which browser tab sent this request (null if none)
   };

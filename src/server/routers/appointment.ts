@@ -1,4 +1,4 @@
-
+import { on } from 'node:events';
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { and, asc, desc, eq, gte, ilike, inArray, lt, ne, or, type SQL } from 'drizzle-orm';
@@ -8,7 +8,10 @@ import { CLOSE_HOUR, OPEN_HOUR, isWorkingDay, isWorkshopSlot, workshopTime } fro
 import { looksLikePhone, normalizePhone } from '@/lib/phone';
 import { SORT_COLUMNS, SORT_DIRECTIONS, type SortColumn } from '@/lib/sort';
 import { appointmentEvents, notifyAppointmentsChanged, startListening, type AppointmentChange } from '../realtime';
-import { on } from 'node:events';
+import { isUniqueViolation } from '../db-errors';
+
+// "8" → "08:00", so the error message always matches the real opening hours
+const hourLabel = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
 
 // Shared rule for book + update: the server decides what a valid slot is, never the UI.
 function assertBookableSlot(startsAt: Date) {
@@ -18,15 +21,9 @@ function assertBookableSlot(startsAt: Date) {
   if (!isWorkshopSlot(startsAt)) {
     throw new TRPCError({
       code: 'BAD_REQUEST',
-      message: 'Pick a full hour within opening hours (Mon–Fri, 08:00–16:00)',
+      message: `Pick a full hour within opening hours (Mon–Fri, ${hourLabel(OPEN_HOUR)}–${hourLabel(CLOSE_HOUR - 1)})`,
     });
   }
-}
-
-// Postgres error 23505 = unique violation → here: the slot is already taken (partial unique index)
-function isSlotTaken(err: unknown): boolean {
-  const e = err as { code?: string; cause?: { code?: string } };
-  return e?.code === '23505' || e?.cause?.code === '23505';
 }
 
 // Sort name from the client → real database column
@@ -139,29 +136,30 @@ export const appointmentRouter = createTRPCRouter({
       return slots.filter((slot) => slot.getTime() > now && !taken.has(slot.getTime()));
     }),
 
-  // WRITE: book. Staff -> confirmed, AI -> pending (needs approval)
+  // WRITE: staff books while on the phone with the customer → always 'staff' + 'confirmed'.
+  // `source` is NOT an input: a browser must never be able to fake an "AI" booking.
+  // The AI gets its own procedure later (pending, needs approval).
   book: protectedProcedure
     .input(
       z.object({
         customerId: z.number().int().positive(),
         service: z.enum(serviceEnum.enumValues),
         startsAt: z.coerce.date(),
-        source: z.enum(['staff', 'ai']).default('staff'),
         notes: z.string().trim().max(500).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
       assertBookableSlot(input.startsAt);
-      const status = input.source === 'ai' ? 'pending' : 'confirmed';
       try {
         const [created] = await ctx.db
           .insert(appointments)
-          .values({ ...input, status })
+          .values({ ...input, status: 'confirmed', source: 'staff' })
           .returning();
         await notifyAppointmentsChanged({ type: 'created', id: created.id, source: created.source, by: ctx.tabId });
         return created;
       } catch (err) {
-        if (isSlotTaken(err)) throw new TRPCError({ code: 'CONFLICT', message: 'This time slot is already booked' });
+        if (isUniqueViolation(err))
+          throw new TRPCError({ code: 'CONFLICT', message: 'This time slot is already booked' });
         throw err;
       }
     }),
@@ -190,7 +188,8 @@ export const appointmentRouter = createTRPCRouter({
         await notifyAppointmentsChanged({ type: 'updated', id: updated.id, source: updated.source, by: ctx.tabId });
         return updated;
       } catch (err) {
-        if (isSlotTaken(err)) throw new TRPCError({ code: 'CONFLICT', message: 'This time slot is already booked' });
+        if (isUniqueViolation(err))
+          throw new TRPCError({ code: 'CONFLICT', message: 'This time slot is already booked' });
         throw err;
       }
     }),

@@ -1,14 +1,12 @@
 import { z } from 'zod';
 import { asc, ilike, or } from 'drizzle-orm';
-import { createTRPCRouter, protectedProcedure } from '../trpc';
-import { customers } from '@/db/schema';
 import { TRPCError } from '@trpc/server';
+import { createTRPCRouter, protectedProcedure } from '../trpc';
+import { isUniqueViolation } from '../db-errors';
+import { customers } from '@/db/schema';
 import { looksLikePhone, normalizePhone } from '@/lib/phone';
 
 export const customerRouter = createTRPCRouter({
-  // READ: all customers sorted by name
-  list: protectedProcedure.query(({ ctx }) => ctx.db.select().from(customers).orderBy(asc(customers.name))),
-
   // READ: search by name or phone (staff booking form only; the AI never reads customer data)
   search: protectedProcedure.input(z.object({ query: z.string().min(2) })).query(({ ctx, input }) => {
     // "0660 12" → "+4366012", so it matches numbers stored as "+43660…"
@@ -36,9 +34,8 @@ export const customerRouter = createTRPCRouter({
         const [created] = await ctx.db.insert(customers).values(input).returning();
         return created; // the form needs the new id to book right after
       } catch (err) {
-        // phone is UNIQUE in the table → Postgres error 23505 if it already exists
-        const e = err as { code?: string; cause?: { code?: string } };
-        if (e?.code === '23505' || e?.cause?.code === '23505') {
+        // phone is UNIQUE in the table
+        if (isUniqueViolation(err)) {
           throw new TRPCError({ code: 'CONFLICT', message: 'A customer with this phone number already exists' });
         }
         throw err;

@@ -3,9 +3,11 @@
 // Next step (README): libphonenumber-js to also reject numbers that don't exist.
 export function normalizePhone(raw: string): string {
   let phone = raw.replace(/[\s\-()/]/g, ''); // remove spaces, dashes, brackets, slashes
-  if (phone.startsWith('00'))
+  if (phone.startsWith('00')) {
     phone = '+' + phone.slice(2); // 0043… → +43…
-  else if (phone.startsWith('0')) phone = '+43' + phone.slice(1); // 0660… → +43660…
+  } else if (phone.startsWith('0')) {
+    phone = '+43' + phone.slice(1); // 0660… → +43660…
+  }
   return phone;
 }
 
