@@ -1,17 +1,18 @@
 'use client';
 
 import { useState } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { formatDistanceToNowStrict } from 'date-fns';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTRPC } from '@/trpc/client';
-import type { Appointment } from '@/trpc/types';
+import { useLiveAppointments } from '@/hooks/useLiveAppointments';
+import { formatDistanceToNowStrict } from 'date-fns';
 import { SERVICE_LABEL, STATUS_STYLE, formatDay, formatTime } from '@/lib/appointments';
-import type { Sort, SortColumn } from '@/lib/sort';
 import { Avatar } from '@/components/ui/Avatar';
 import { inputClass } from '@/components/ui/TextField';
 import { CancelButton } from './CancelButton';
 import { PendingActions } from './PendingActions';
 import { AppointmentDetailsDialog } from './AppointmentDetailsDialog';
+import type { Appointment } from '@/trpc/types';
+import type { Sort, SortColumn } from '@/lib/sort';
 
 // Preset filters. Default "Active" = everything that is still going to happen.
 const FILTERS: { label: string; statuses?: Appointment['status'][] }[] = [
@@ -109,7 +110,7 @@ export function AppointmentsTable() {
   const [selected, setSelected] = useState<Appointment | null>(null); // row whose details dialog is open
 
   // Filtering, searching and sorting all happen in the database
-  const { data: rows = [], isError } = useQuery(
+  const { data: rows = [], isError, isFetching, dataUpdatedAt } = useQuery(
     trpc.appointment.list.queryOptions(
       {
         statuses: filter.statuses,
@@ -121,6 +122,13 @@ export function AppointmentsTable() {
       { placeholderData: keepPreviousData }, // keep old rows on screen while the new ones load
     ),
   );
+
+  // Realtime: how many changes from other tabs are not in the table yet
+  const updates = useLiveAppointments(dataUpdatedAt);
+
+  // Reload only the table (stats are already live)
+  const queryClient = useQueryClient();
+  const refresh = () => queryClient.invalidateQueries({ queryKey: trpc.appointment.list.pathKey() });
 
   // Same query as StatsRow → shared cache, no extra request
   const { data: stats } = useQuery(trpc.appointment.stats.queryOptions());
@@ -140,11 +148,10 @@ export function AppointmentsTable() {
                 key={f.label}
                 type="button"
                 onClick={() => setFilter(f)}
-                className={`rounded-md px-3 py-1 text-sm ${
-                  filter.label === f.label
-                    ? 'bg-white font-medium text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                className={`rounded-md px-3 py-1 text-sm ${filter.label === f.label
+                  ? 'bg-white font-medium text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+                  }`}
               >
                 {f.label}
                 {f.label === 'Pending' && !!stats?.pending && (
@@ -157,6 +164,21 @@ export function AppointmentsTable() {
           </div>
         </div>
         <div className="flex w-full gap-2 sm:w-auto">
+          {/* Refresh, and the realtime "N updates" badge. The table never reloads on its own. */}
+          <button
+            type="button"
+            onClick={refresh}
+            disabled={isFetching}
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm ring-1 ${updates > 0
+              ? 'bg-amber-50 font-medium text-amber-800 ring-amber-300 hover:bg-amber-100'
+              : 'text-slate-600 ring-slate-200 hover:bg-slate-50'
+              }`}
+          >
+            <span aria-hidden className={isFetching ? 'animate-spin' : ''}>
+              ↻
+            </span>
+            {updates > 0 ? `${updates} ${updates === 1 ? 'update' : 'updates'}` : 'Refresh'}
+          </button>
           <select
             value={service}
             onChange={(e) => setService(e.target.value as Appointment['service'] | '')}

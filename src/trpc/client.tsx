@@ -1,14 +1,19 @@
 'use client'; // uses hooks + context → must be a client component
 
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { TRPCClientError, createTRPCClient, httpBatchLink, routerType } from '@trpc/client';
+import { TRPCClientError, createTRPCClient, httpBatchLink, httpSubscriptionLink, routerType, splitLink } from '@trpc/client';
 import { createTRPCContext } from '@trpc/tanstack-react-query';
-import { useState } from 'react';
-import superjson from 'superjson';
 import type { AppRouter } from '@/server/root'; // type only → no server code in the browser
+import superjson from 'superjson';
+import { useState } from 'react';
 
 // useTRPC() gives typed helpers, e.g. trpc.appointment.list.queryOptions()
 export const { TRPCProvider, useTRPC } = createTRPCContext<AppRouter>();
+
+// A random id for this browser tab. Sent with every request, so the server can put it in the
+// realtime signal, and this tab can ignore signals about its own actions.
+// (This file also runs once on the server during rendering, where there is no tab.)
+export const TAB_ID = typeof window === 'undefined' ? 'server' : crypto.randomUUID();
 
 // Session expired or cookie removed → any query/mutation gets UNAUTHORIZED → back to the login page
 function redirectIfLoggedOut(error: unknown) {
@@ -46,9 +51,18 @@ export function TRPCReactProvider({ children }: { children: React.ReactNode }) {
     createTRPCClient({
       router: routerType<AppRouter>(),
       links: [
-        httpBatchLink({
-          url: '/api/trpc',
-          transformer: superjson, // must match the server
+        // Subscriptions need an open line (SSE); everything else goes in normal batched requests
+        splitLink({
+          condition: (op) => op.type === 'subscription',
+          true: httpSubscriptionLink({
+            url: '/api/trpc',
+            transformer: superjson,
+          }),
+          false: httpBatchLink({
+            url: '/api/trpc',
+            transformer: superjson, // must match the server
+            headers: { 'x-tab-id': TAB_ID }, // who made this request → ends up in the signal
+          }),
         }),
       ],
     }),
