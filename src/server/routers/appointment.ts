@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
-import { and, asc, desc, eq, gte, ilike, inArray, lt, ne, or, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, ilike, inArray, lt, ne, or, type SQL } from 'drizzle-orm';
 import { createTRPCRouter, protectedProcedure } from '../trpc';
 import { appointments, customers, serviceEnum, statusEnum } from '@/db/schema';
 import { CLOSE_HOUR, OPEN_HOUR, isWorkingDay, isWorkshopSlot, workshopTime } from '@/lib/time';
@@ -8,6 +8,8 @@ import { looksLikePhone, normalizePhone } from '@/lib/phone';
 import { SORT_COLUMNS, SORT_DIRECTIONS, type SortColumn } from '@/lib/sort';
 import { appointmentChanges, notifyAppointmentsChanged } from '../realtime';
 import { isUniqueViolation } from '../db-errors';
+
+type AppointmentStatus = (typeof statusEnum.enumValues)[number];
 
 // "8" → "08:00", so the error message always matches the real opening hours
 const hourLabel = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
@@ -33,12 +35,18 @@ const ORDER_BY_COLUMN = {
 } satisfies Record<SortColumn, unknown>; // every sort name must have a column
 
 export const appointmentRouter = createTRPCRouter({
-  // READ: appointments with their customer. Everything optional:
+  // READ: the appointments table. Everything optional:
   //   list()                                                → all, newest booking first
-  //   list({ statuses: ['pending', 'confirmed'] })          → only these statuses
+  //   list({ statuses: ['pending', 'confirmed'] })          → only these statuses (the active tab)
   //   list({ services: ['tire_change'] })                   → only these services
   //   list({ search: 'huber' })                             → customer name or phone contains "huber"
   //   list({ sortBy: 'startsAt', sortDir: 'asc' })          → soonest appointment first
+  //
+  // Returns { items, meta }:
+  //   items       → the rows of the current tab
+  //   meta.counts → how many appointments EACH status has (for the tab badges).
+  //                 Same search + service filters, but NOT the tab's status filter,
+  //                 so every tab can show its own number.
   list: protectedProcedure
     .input(
       z
@@ -51,21 +59,24 @@ export const appointmentRouter = createTRPCRouter({
         })
         .optional(),
     )
-    .query(({ ctx, input = {} }) => {
+    .query(async ({ ctx, input = {} }) => {
       const { statuses, services, search, sortBy = 'createdAt', sortDir = 'desc' } = input;
 
-      // Only the conditions that were asked for; and() of nothing = no WHERE
-      const conditions: (SQL | undefined)[] = [];
-      if (statuses?.length) conditions.push(inArray(appointments.status, statuses));
-      if (services?.length) conditions.push(inArray(appointments.service, services));
+      // Filters shared by the rows AND the counts (and() of nothing = no WHERE)
+      const sharedFilters: (SQL | undefined)[] = [];
+      if (services?.length) sharedFilters.push(inArray(appointments.service, services));
       if (search) {
         const text = looksLikePhone(search) ? normalizePhone(search) : search;
-        conditions.push(or(ilike(customers.name, `%${text}%`), ilike(customers.phone, `%${text}%`)));
+        sharedFilters.push(or(ilike(customers.name, `%${text}%`), ilike(customers.phone, `%${text}%`)));
       }
+
+      // The tab's status filter: only for the rows
+      const rowFilters = statuses?.length ? [...sharedFilters, inArray(appointments.status, statuses)] : sharedFilters;
 
       const direction = sortDir === 'asc' ? asc : desc;
 
-      return (
+      // Two simple queries, sent to the database at the same time → one response for the browser
+      const [items, countRows] = await Promise.all([
         ctx.db
           .select({
             id: appointments.id,
@@ -79,34 +90,25 @@ export const appointmentRouter = createTRPCRouter({
           })
           .from(appointments)
           .innerJoin(customers, eq(appointments.customerId, customers.id))
-          .where(and(...conditions))
+          .where(and(...rowFilters))
           // id as tie-breaker → same order on every request when values are equal (e.g. same customer)
-          .orderBy(direction(ORDER_BY_COLUMN[sortBy]), direction(appointments.id))
-      );
+          .orderBy(direction(ORDER_BY_COLUMN[sortBy]), direction(appointments.id)),
+
+        // SELECT status, count(*) … GROUP BY status → [{ status: 'pending', count: 4 }, …]
+        ctx.db
+          .select({ status: appointments.status, count: count() })
+          .from(appointments)
+          .innerJoin(customers, eq(appointments.customerId, customers.id))
+          .where(and(...sharedFilters))
+          .groupBy(appointments.status),
+      ]);
+
+      // Every status gets a number, also the ones with no rows (they don't appear in GROUP BY)
+      const counts: Record<AppointmentStatus, number> = { pending: 0, confirmed: 0, done: 0, cancelled: 0 };
+      for (const row of countRows) counts[row.status] = row.count;
+
+      return { items, meta: { counts } };
     }),
-
-  // READ: KPI numbers for the dashboard, counted by the database
-  stats: protectedProcedure.query(async ({ ctx }) => {
-    const now = new Date();
-    const weekAhead = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-
-    // $count(table, where) → SELECT count(*) FROM table WHERE ...
-    // Promise.all runs the 3 queries at the same time instead of one after another
-    const [pending, upcoming, next7Days] = await Promise.all([
-      ctx.db.$count(appointments, eq(appointments.status, 'pending')),
-      ctx.db.$count(appointments, and(eq(appointments.status, 'confirmed'), gte(appointments.startsAt, now))),
-      ctx.db.$count(
-        appointments,
-        and(
-          eq(appointments.status, 'confirmed'),
-          gte(appointments.startsAt, now),
-          lt(appointments.startsAt, weekAhead),
-        ),
-      ),
-    ]);
-
-    return { pending, upcoming, next7Days }; // plain numbers
-  }),
 
   // READ: free 1-hour slots on a day in WORKSHOP time, e.g. { date: "2026-12-10" }
   availableSlots: protectedProcedure
@@ -154,7 +156,7 @@ export const appointmentRouter = createTRPCRouter({
           .insert(appointments)
           .values({ ...input, status: 'confirmed', source: 'staff' })
           .returning();
-        await notifyAppointmentsChanged({ type: 'created', id: created.id, source: created.source, by: ctx.tabId });
+        await notifyAppointmentsChanged('created', created, ctx.tabId);
         return created;
       } catch (err) {
         if (isUniqueViolation(err))
@@ -184,7 +186,7 @@ export const appointmentRouter = createTRPCRouter({
         if (!updated) {
           throw new TRPCError({ code: 'NOT_FOUND', message: 'Only pending or confirmed appointments can be edited' });
         }
-        await notifyAppointmentsChanged({ type: 'updated', id: updated.id, source: updated.source, by: ctx.tabId });
+        await notifyAppointmentsChanged('updated', updated, ctx.tabId);
         return updated;
       } catch (err) {
         if (isUniqueViolation(err))
@@ -201,7 +203,7 @@ export const appointmentRouter = createTRPCRouter({
       .where(and(eq(appointments.id, input.id), eq(appointments.status, 'pending')))
       .returning();
     if (!updated) throw new TRPCError({ code: 'NOT_FOUND', message: 'No pending appointment with this id' });
-    await notifyAppointmentsChanged({ type: 'approved', id: updated.id, source: updated.source, by: ctx.tabId });
+    await notifyAppointmentsChanged('approved', updated, ctx.tabId);
     return updated;
   }),
 
@@ -213,7 +215,7 @@ export const appointmentRouter = createTRPCRouter({
       .where(and(eq(appointments.id, input.id), ne(appointments.status, 'cancelled')))
       .returning();
     if (!updated) throw new TRPCError({ code: 'NOT_FOUND', message: 'Appointment not found or already cancelled' });
-    await notifyAppointmentsChanged({ type: 'cancelled', id: updated.id, source: updated.source, by: ctx.tabId });
+    await notifyAppointmentsChanged('cancelled', updated, ctx.tabId);
     return updated;
   }),
 

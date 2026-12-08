@@ -5,7 +5,7 @@ import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useTRPC } from '@/trpc/client';
 import type { Appointment } from '@/trpc/types';
-import { useRefreshAppointments } from '@/hooks/useRefreshAppointments';
+import { useAppointmentRefresh } from '@/hooks/useAppointmentRefresh';
 import { errorMessage } from '@/lib/errors';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { AppointmentSummary } from './AppointmentSummary';
@@ -13,7 +13,7 @@ import { AppointmentSummary } from './AppointmentSummary';
 // Cancel an upcoming confirmed appointment, after an "Are you sure?" dialog
 export function CancelButton({ appointment }: { appointment: Appointment }) {
   const trpc = useTRPC();
-  const refreshAppointments = useRefreshAppointments();
+  const refresh = useAppointmentRefresh();
   const [open, setOpen] = useState(false);
 
   const cancel = useMutation(
@@ -21,7 +21,7 @@ export function CancelButton({ appointment }: { appointment: Appointment }) {
       onSuccess: () => {
         toast.success('Appointment cancelled');
         setOpen(false);
-        refreshAppointments();
+        refresh.everything();
       },
       onError: (error) => toast.error(errorMessage(error)), // dialog stays open → staff can retry
     }),

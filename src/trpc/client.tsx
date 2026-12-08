@@ -13,17 +13,10 @@ import { createTRPCContext } from '@trpc/tanstack-react-query';
 import type { AppRouter } from '@/server/root'; // type only → no server code in the browser
 import superjson from 'superjson';
 import { useState } from 'react';
+import { TAB_ID } from './tab-id';
 
 // useTRPC() gives typed helpers, e.g. trpc.appointment.list.queryOptions()
 export const { TRPCProvider, useTRPC } = createTRPCContext<AppRouter>();
-
-// A random id for this browser tab. Sent with every request, so the server can put it in the
-// realtime signal, and this tab can ignore signals about its own actions.
-// (This file also runs once on the server during rendering, where there is no tab.)
-// Not crypto.randomUUID(): browsers only allow it on HTTPS or localhost, so it crashes on
-// http://192.168.x.x (a phone on the same WiFi). This id needs to be unique, not secret.
-export const TAB_ID =
-  typeof window === 'undefined' ? 'server' : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
 // Session expired or cookie removed → any query/mutation gets UNAUTHORIZED → back to the login page
 export function redirectIfLoggedOut(error: unknown) {

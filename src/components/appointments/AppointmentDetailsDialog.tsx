@@ -9,7 +9,7 @@ import type { Appointment } from '@/trpc/types';
 import { SERVICE_LABEL, STATUS_STYLE, formatDay, formatTime } from '@/lib/appointments';
 import { workshopDate } from '@/lib/time';
 import { errorMessage } from '@/lib/errors';
-import { useRefreshAppointments } from '@/hooks/useRefreshAppointments';
+import { useAppointmentRefresh } from '@/hooks/useAppointmentRefresh';
 import { Modal, buttonPrimary, buttonSecondary } from '@/components/ui/Modal';
 import { inputClass } from '@/components/ui/TextField';
 import { ServiceSelect } from './ServiceSelect';
@@ -98,7 +98,7 @@ function EditForm({
   onSaved: () => void;
 }) {
   const trpc = useTRPC();
-  const refreshAppointments = useRefreshAppointments();
+  const refresh = useAppointmentRefresh();
 
   // Start with the current values
   const [service, setService] = useState(a.service);
@@ -110,7 +110,7 @@ function EditForm({
     trpc.appointment.update.mutationOptions({
       onSuccess: () => {
         toast.success('Appointment updated');
-        refreshAppointments();
+        refresh.everything();
         onSaved();
       },
       onError: (error) => toast.error(errorMessage(error)), // dialog stays open → staff can pick another slot

@@ -1,5 +1,4 @@
 // Server component: no hooks here. Each section is a client component that loads its own data.
-import { StatsRow } from '@/components/appointments/StatsRow';
 import { AppointmentsTable } from '@/components/appointments/AppointmentsTable';
 import { NewAppointmentButton } from '@/components/appointments/NewAppointmentButton';
 
@@ -14,7 +13,6 @@ export default function DashboardPage() {
         </div>
         <NewAppointmentButton />
       </div>
-      <StatsRow />
       <AppointmentsTable />
     </>
   );

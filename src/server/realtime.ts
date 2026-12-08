@@ -16,8 +16,8 @@ export const APPOINTMENTS_CHANNEL = 'appointments_changed';
 export type AppointmentChange = {
   type: 'created' | 'updated' | 'approved' | 'cancelled';
   id: number;
-  source: 'staff' | 'ai';
-  by: string | null; // tab that made the change (null = not a dashboard tab, e.g. the AI later)
+  source: 'staff' | 'ai'; // who booked the appointment → the browser shows a toast for new AI bookings
+  byTab: string | null; // the browser tab that made the change (null = not a dashboard tab, e.g. the AI)
 };
 
 // ---- 2) One connection + one EventEmitter, created only once ----
@@ -53,8 +53,14 @@ const realtime = globalThis.realtime;
 
 // ---- 3) Send: called after every write ----
 
-// Sends: NOTIFY appointments_changed, '{"type":"approved","id":42,"source":"ai"}'
-export async function notifyAppointmentsChanged(change: AppointmentChange) {
+// Called after every write, e.g.  notifyAppointmentsChanged('approved', appointment, ctx.tabId)
+// Sends: NOTIFY appointments_changed, '{"type":"approved","id":42,"source":"ai","byTab":"lq3x-8f2k"}'
+export async function notifyAppointmentsChanged(
+  type: AppointmentChange['type'],
+  appointment: { id: number; source: AppointmentChange['source'] },
+  byTab: string | null,
+) {
+  const change: AppointmentChange = { type, id: appointment.id, source: appointment.source, byTab };
   try {
     await realtime.sql.notify(APPOINTMENTS_CHANNEL, JSON.stringify(change));
   } catch (err) {

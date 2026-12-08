@@ -1,9 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useTRPC } from '@/trpc/client';
-import { useLiveAppointments } from '@/hooks/useLiveAppointments';
+import { useRealtimeAppointments } from '@/hooks/useRealtimeAppointments';
+import { useAppointmentRefresh } from '@/hooks/useAppointmentRefresh';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { SERVICE_LABEL, STATUS_STYLE, formatDay, formatTime } from '@/lib/appointments';
@@ -12,6 +13,8 @@ import { inputClass } from '@/components/ui/TextField';
 import { CancelButton } from './CancelButton';
 import { PendingActions } from './PendingActions';
 import { AppointmentDetailsDialog } from './AppointmentDetailsDialog';
+import { RefreshButton } from './RefreshButton';
+import { EmptyTableMessage } from './EmptyTableMessage';
 import type { Appointment } from '@/trpc/types';
 import type { Sort, SortColumn } from '@/lib/sort';
 
@@ -23,6 +26,7 @@ const FILTERS: { label: string; statuses?: Appointment['status'][] }[] = [
   { label: 'Cancelled', statuses: ['cancelled'] },
   { label: 'All' }, // no statuses → no filter
 ];
+const PENDING_FILTER = FILTERS[1];
 
 // ONE list of columns → header and rows are built from it, so they can never get out of sync.
 // Add a column = add one entry here.
@@ -112,13 +116,8 @@ export function AppointmentsTable() {
   const debouncedSearch = useDebouncedValue(search.trim()); // one request when typing pauses, not per key
 
   // Filtering, searching and sorting all happen in the database
-  const {
-    data: rows = [],
-    isPending,
-    isError,
-    isFetching,
-    dataUpdatedAt,
-  } = useQuery(
+  // One response: the rows of this tab + how many appointments every tab has (same search/service)
+  const { data, isPending, isError, isFetching, dataUpdatedAt } = useQuery(
     trpc.appointment.list.queryOptions(
       {
         statuses: filter.statuses,
@@ -130,16 +129,19 @@ export function AppointmentsTable() {
       { placeholderData: keepPreviousData }, // keep old rows on screen while the new ones load
     ),
   );
+  const rows = data?.items ?? [];
+  const counts = data?.meta.counts;
 
   // Realtime: how many changes from other tabs are not in the table yet
-  const updates = useLiveAppointments(dataUpdatedAt);
-
-  // Reload only the table (stats are already live)
-  const queryClient = useQueryClient();
-  const refresh = () => queryClient.invalidateQueries({ queryKey: trpc.appointment.list.pathKey() });
-
-  // Same query as StatsRow → shared cache, no extra request
-  const { data: stats } = useQuery(trpc.appointment.stats.queryOptions());
+  const refresh = useAppointmentRefresh();
+  const { unseenChanges } = useRealtimeAppointments({
+    tableLoadedAt: dataUpdatedAt,
+    // Toast "Review" on a new AI booking → show the Pending tab with fresh rows
+    onReviewRequest: () => {
+      setFilter(PENDING_FILTER);
+      refresh.table();
+    },
+  });
 
   // Search or service narrowed the list → the empty state offers to clear them
   const hasExtraFilters = service !== '' || debouncedSearch !== '';
@@ -171,33 +173,14 @@ export function AppointmentsTable() {
                 }`}
               >
                 {f.label}
-                {f.label === 'Pending' && !!stats?.pending && (
-                  <span className="ml-1.5 rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                    {stats.pending}
-                  </span>
-                )}
+                {counts && <TabCount value={countFor(f, counts)} highlight={f.label === 'Pending'} />}
               </button>
             ))}
           </div>
         </div>
         {/* Phone: Refresh + service on one line, search below. Wider screens: all on one line. */}
         <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:flex-nowrap">
-          {/* Refresh, and the realtime "N updates" badge. The table never reloads on its own. */}
-          <button
-            type="button"
-            onClick={refresh}
-            disabled={isFetching}
-            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm ring-1 ${
-              updates > 0
-                ? 'bg-amber-50 font-medium text-amber-800 ring-amber-300 hover:bg-amber-100'
-                : 'text-slate-600 ring-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            <span aria-hidden className={isFetching ? 'animate-spin' : ''}>
-              ↻
-            </span>
-            {updates > 0 ? `${updates} ${updates === 1 ? 'update' : 'updates'}` : 'Refresh'}
-          </button>
+          <RefreshButton unseenChanges={unseenChanges} isFetching={isFetching} onRefresh={refresh.table} />
           <select
             value={service}
             onChange={(e) => setService(e.target.value as Appointment['service'] | '')}
@@ -267,22 +250,11 @@ export function AppointmentsTable() {
             {!isPending && !isError && rows.length === 0 && (
               <tr>
                 <td colSpan={COLUMNS.length} className="px-4 py-8 text-center text-slate-500">
-                  {hasExtraFilters ? (
-                    <>
-                      No appointments match your search or service.{' '}
-                      <button
-                        type="button"
-                        onClick={clearFilters}
-                        className="font-medium text-slate-900 underline underline-offset-2"
-                      >
-                        Clear filters
-                      </button>
-                    </>
-                  ) : filter.statuses ? (
-                    `No ${filter.label.toLowerCase()} appointments.`
-                  ) : (
-                    'No appointments yet.'
-                  )}
+                  <EmptyTableMessage
+                    tabLabel={filter.statuses ? filter.label : null}
+                    isNarrowed={hasExtraFilters}
+                    onClearFilters={clearFilters}
+                  />
                 </td>
               </tr>
             )}
@@ -335,4 +307,16 @@ function NoteIcon({ title }: { title: string }) {
       </svg>
     </span>
   );
+}
+
+// How many appointments a tab holds: the sum of its statuses ("All" = every status)
+function countFor(filter: (typeof FILTERS)[number], counts: Record<Appointment['status'], number>): number {
+  const statuses = filter.statuses ?? (Object.keys(counts) as Appointment['status'][]);
+  return statuses.reduce((sum, status) => sum + counts[status], 0);
+}
+
+// The small number next to a tab label; Pending is amber while there is something to approve
+function TabCount({ value, highlight }: { value: number; highlight: boolean }) {
+  const color = highlight && value > 0 ? 'bg-amber-500 text-white' : 'bg-slate-200 text-slate-600';
+  return <span className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${color}`}>{value}</span>;
 }

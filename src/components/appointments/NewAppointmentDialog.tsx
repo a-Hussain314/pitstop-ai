@@ -8,7 +8,7 @@ import type { Appointment } from '@/trpc/types';
 import { SERVICE_LABEL, formatDay, formatTime } from '@/lib/appointments';
 import { errorMessage } from '@/lib/errors';
 import { workshopDate } from '@/lib/time';
-import { useRefreshAppointments } from '@/hooks/useRefreshAppointments';
+import { useAppointmentRefresh } from '@/hooks/useAppointmentRefresh';
 import { Modal, buttonPrimary, buttonSecondary } from '@/components/ui/Modal';
 import { inputClass } from '@/components/ui/TextField';
 import { CustomerPicker, type Customer } from './CustomerPicker';
@@ -20,7 +20,7 @@ import { ServiceSelect } from './ServiceSelect';
 export function NewAppointmentDialog({ onClose }: { onClose: () => void }) {
   const trpc = useTRPC();
   const titleId = useId();
-  const refreshAppointments = useRefreshAppointments();
+  const refresh = useAppointmentRefresh();
 
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [service, setService] = useState<Appointment['service']>('oil_change');
@@ -32,7 +32,7 @@ export function NewAppointmentDialog({ onClose }: { onClose: () => void }) {
     trpc.appointment.book.mutationOptions({
       onSuccess: () => {
         if (customer && slot) toast.success(`Booked: ${customer.name}, ${formatDay(slot)} ${formatTime(slot)}`);
-        refreshAppointments(); // table, stats + free slots
+        refresh.everything(); // table, tab counts + free slots
         onClose();
       },
       // Keep the dialog open, so staff can just pick another slot (e.g. CONFLICT: slot taken a second ago)

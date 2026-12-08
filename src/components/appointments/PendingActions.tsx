@@ -5,7 +5,7 @@ import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useTRPC } from '@/trpc/client';
 import type { Appointment } from '@/trpc/types';
-import { useRefreshAppointments } from '@/hooks/useRefreshAppointments';
+import { useAppointmentRefresh } from '@/hooks/useAppointmentRefresh';
 import { errorMessage } from '@/lib/errors';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { AppointmentSummary } from './AppointmentSummary';
@@ -15,14 +15,14 @@ import { AppointmentSummary } from './AppointmentSummary';
 // Each table row has its own instance → its own isPending, no need to compare ids.
 export function PendingActions({ appointment }: { appointment: Appointment }) {
   const trpc = useTRPC();
-  const refreshAppointments = useRefreshAppointments();
+  const refresh = useAppointmentRefresh();
   const [confirmDecline, setConfirmDecline] = useState(false);
 
   const approve = useMutation(
     trpc.appointment.approve.mutationOptions({
       onSuccess: () => {
         toast.success('Appointment approved');
-        refreshAppointments();
+        refresh.everything();
       },
       onError: (error) => toast.error(errorMessage(error)),
     }),
@@ -33,7 +33,7 @@ export function PendingActions({ appointment }: { appointment: Appointment }) {
       onSuccess: () => {
         toast.success('Booking declined');
         setConfirmDecline(false);
-        refreshAppointments();
+        refresh.everything();
       },
       onError: (error) => toast.error(errorMessage(error)),
     }),
