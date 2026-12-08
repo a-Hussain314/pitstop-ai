@@ -1,10 +1,10 @@
-import { EventEmitter } from 'node:events';
+import { EventEmitter, on } from 'node:events';
 import postgres from 'postgres';
 
 // Realtime = small signals that say "appointments changed", so open dashboards can update.
 //
 //   write (book / approve / ...) → notifyAppointmentsChanged() → Postgres NOTIFY
-//   Postgres → every server that called startListening() → appointmentEvents → open tabs (step 2)
+//   Postgres → every server that called startListening() → realtime.events → appointmentChanges() → open tabs
 
 // ---- 1) The signal ----
 
@@ -44,14 +44,12 @@ if (globalThis.realtime == null) {
     // A separate connection only for realtime. On Vercel it must be the DIRECT url:
     // LISTEN doesn't work through Neon's pooler. Locally there is just DATABASE_URL.
     sql: postgres(process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL!, { max: 1 }),
-    // Hands every signal to all listeners on this server (one per open tab, step 2).
+    // Hands every signal to all listeners on this server (one per open tab, see appointmentChanges).
     // 0 = no limit (Node warns after 10 listeners by default).
     events: new EventEmitter().setMaxListeners(0),
   };
 }
 const realtime = globalThis.realtime;
-
-export const appointmentEvents = realtime.events;
 
 // ---- 3) Send: called after every write ----
 
@@ -90,4 +88,28 @@ export function startListening() {
       });
   }
   return realtime.listening;
+}
+
+// ---- 5) One open tab: hand every change to tRPC, until the tab disconnects ----
+
+/**
+ * Every appointment change, one after another, for as long as the tab stays connected.
+ * tRPC calls this when a tab opens the realtime line, and writes each `yield` on that line.
+ *
+ * How to read it: it's a loop that WAITS.
+ *   - `on(...)` turns the EventEmitter into an endless list: each item = one 'change' event.
+ *   - `for await` waits for the next item (no CPU is used while waiting).
+ *   - `yield` hands the change to tRPC, which writes it on this tab's SSE line.
+ *   - When the tab disconnects, tRPC fires `signal` → `on` ends the loop AND removes its listener.
+ */
+export async function* appointmentChanges(signal?: AbortSignal): AsyncGenerator<AppointmentChange> {
+  await startListening(); // make sure this server instance hears Postgres
+
+  const changes = on(realtime.events, 'change', { signal }); // the endless list of events
+
+  for await (const eventArgs of changes) {
+    // emit('change', change) → eventArgs = [change] → the first item is our change
+    const change = eventArgs[0] as AppointmentChange;
+    yield change; // → tRPC → "data: {...}" on the line
+  }
 }

@@ -1,4 +1,3 @@
-import { on } from 'node:events';
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { and, asc, desc, eq, gte, ilike, inArray, lt, ne, or, type SQL } from 'drizzle-orm';
@@ -7,7 +6,7 @@ import { appointments, customers, serviceEnum, statusEnum } from '@/db/schema';
 import { CLOSE_HOUR, OPEN_HOUR, isWorkingDay, isWorkshopSlot, workshopTime } from '@/lib/time';
 import { looksLikePhone, normalizePhone } from '@/lib/phone';
 import { SORT_COLUMNS, SORT_DIRECTIONS, type SortColumn } from '@/lib/sort';
-import { appointmentEvents, notifyAppointmentsChanged, startListening, type AppointmentChange } from '../realtime';
+import { appointmentChanges, notifyAppointmentsChanged } from '../realtime';
 import { isUniqueViolation } from '../db-errors';
 
 // "8" → "08:00", so the error message always matches the real opening hours
@@ -218,16 +217,7 @@ export const appointmentRouter = createTRPCRouter({
     return updated;
   }),
 
-  // REALTIME: keeps an open line (SSE) to the browser and sends every appointment change down it.
-  // protectedProcedure → only logged-in staff can open it.
-  onChange: protectedProcedure.subscription(async function* ({ signal }) {
-    // Make sure this server is listening to Postgres (only the first call really starts it)
-    await startListening();
-
-    // Wait for the next 'change' event, send it to the browser, wait again ... forever.
-    // `signal` fires when the tab closes → the loop stops and the listener is removed.
-    for await (const [change] of on(appointmentEvents, 'change', { signal })) {
-      yield change as AppointmentChange;
-    }
-  }),
+  // REALTIME: an open line (SSE) that sends every appointment change to the browser.
+  // protectedProcedure → only logged-in staff can open it. The details live in realtime.ts.
+  onChange: protectedProcedure.subscription(({ signal }) => appointmentChanges(signal)),
 });
