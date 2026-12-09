@@ -20,3 +20,8 @@ const client = postgres(process.env.DATABASE_URL!, { prepare: false });
 //   db.query.customers.findMany({ with: { appointments: true } })
 // We export `db` and use it everywhere in the app to talk to the database.
 export const db = drizzle(client, { schema });
+
+// Either `db` itself or a transaction (`tx` inside db.transaction(async (tx) => …)).
+// Both can run queries, so shared write helpers accept either one:
+// alone they use `db`, inside a transaction they use `tx` (all-or-nothing).
+export type DbExecutor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];

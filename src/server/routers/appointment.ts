@@ -1,25 +1,29 @@
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
-import { and, asc, count, desc, eq, gte, ilike, inArray, lt, ne, or, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, ne, or, type SQL } from 'drizzle-orm';
 import { createTRPCRouter, protectedProcedure } from '../trpc';
 import { appointments, customers, serviceEnum, statusEnum } from '@/db/schema';
-import { CLOSE_HOUR, OPEN_HOUR, isWorkingDay, isWorkshopSlot, workshopTime } from '@/lib/time';
+import { CLOSE_HOUR, OPEN_HOUR } from '@/lib/time';
 import { looksLikePhone, normalizePhone } from '@/lib/phone';
 import { SORT_COLUMNS, SORT_DIRECTIONS, type SortColumn } from '@/lib/sort';
 import { appointmentChanges, notifyAppointmentsChanged } from '../realtime';
 import { isUniqueViolation } from '../db-errors';
+import { getFreeSlots } from '../booking/slots';
+import { bookingProblem } from '../booking/rules';
+import { insertAppointment } from '../booking/appointments';
 
 type AppointmentStatus = (typeof statusEnum.enumValues)[number];
 
 // "8" → "08:00", so the error message always matches the real opening hours
 const hourLabel = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
 
-// Shared rule for book + update: the server decides what a valid slot is, never the UI.
+// Turns the shared booking rule into a message for the staff (shown as an error toast)
 function assertBookableSlot(startsAt: Date) {
-  if (startsAt.getTime() < Date.now()) {
+  const problem = bookingProblem(startsAt);
+  if (problem === 'past') {
     throw new TRPCError({ code: 'BAD_REQUEST', message: 'Cannot book in the past' });
   }
-  if (!isWorkshopSlot(startsAt)) {
+  if (problem === 'outside_opening_hours') {
     throw new TRPCError({
       code: 'BAD_REQUEST',
       message: `Pick a full hour within opening hours (Mon–Fri, ${hourLabel(OPEN_HOUR)}–${hourLabel(CLOSE_HOUR - 1)})`,
@@ -110,32 +114,11 @@ export const appointmentRouter = createTRPCRouter({
       return { items, meta: { counts } };
     }),
 
-  // READ: free 1-hour slots on a day in WORKSHOP time, e.g. { date: "2026-12-10" }
+  // READ: free slots of one day, for the staff booking dialog.
+  // The logic lives in getFreeSlots (shared with the AI assistant); this procedure only guards the door.
   availableSlots: protectedProcedure
     .input(z.object({ date: z.iso.date() })) // "YYYY-MM-DD" AND a real day (2026-02-31 is rejected)
-    .query(async ({ ctx, input }) => {
-      if (!isWorkingDay(input.date)) return []; // weekend → closed
-
-      // All slots of that day, as exact moments: 08:00, 09:00 … 16:00 in Vienna
-      const slots: Date[] = [];
-      for (let hour = OPEN_HOUR; hour < CLOSE_HOUR; hour++) slots.push(workshopTime(input.date, hour));
-
-      // Active bookings between opening and closing time of that day
-      const booked = await ctx.db
-        .select({ startsAt: appointments.startsAt })
-        .from(appointments)
-        .where(
-          and(
-            gte(appointments.startsAt, workshopTime(input.date, OPEN_HOUR)),
-            lt(appointments.startsAt, workshopTime(input.date, CLOSE_HOUR)),
-            ne(appointments.status, 'cancelled'),
-          ),
-        );
-
-      const taken = new Set(booked.map((b) => b.startsAt.getTime()));
-      const now = Date.now();
-      return slots.filter((slot) => slot.getTime() > now && !taken.has(slot.getTime()));
-    }),
+    .query(({ input }) => getFreeSlots(input.date)),
 
   // WRITE: staff books while on the phone with the customer → always 'staff' + 'confirmed'.
   // `source` is NOT an input: a browser must never be able to fake an "AI" booking.
@@ -152,10 +135,7 @@ export const appointmentRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       assertBookableSlot(input.startsAt);
       try {
-        const [created] = await ctx.db
-          .insert(appointments)
-          .values({ ...input, status: 'confirmed', source: 'staff' })
-          .returning();
+        const created = await insertAppointment(ctx.db, { ...input, status: 'confirmed', source: 'staff' });
         await notifyAppointmentsChanged('created', created, ctx.tabId);
         return created;
       } catch (err) {

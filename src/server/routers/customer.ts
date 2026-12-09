@@ -3,6 +3,7 @@ import { asc, ilike, or } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import { createTRPCRouter, protectedProcedure } from '../trpc';
 import { isUniqueViolation } from '../db-errors';
+import { insertCustomer } from '../booking/customers';
 import { customers } from '@/db/schema';
 import { looksLikePhone, normalizePhone } from '@/lib/phone';
 
@@ -25,13 +26,13 @@ export const customerRouter = createTRPCRouter({
     .input(
       z.object({
         name: z.string().trim().min(2).max(100),
-        phone: z.string().trim().min(6).max(30).transform(normalizePhone),
+        phone: z.string().trim().min(6).max(30), // normalized by insertCustomer
         car: z.string().trim().min(2).max(100),
       }),
     )
     .mutation(async ({ ctx, input }) => {
       try {
-        const [created] = await ctx.db.insert(customers).values(input).returning();
+        const created = await insertCustomer(ctx.db, input);
         return created; // the form needs the new id to book right after
       } catch (err) {
         // phone is UNIQUE in the table
