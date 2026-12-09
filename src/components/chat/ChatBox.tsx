@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useChat } from '@ai-sdk/react';
-import type { UIMessage } from 'ai';
+import { getToolName, isToolUIPart, type UIMessage } from 'ai';
 import { Logo } from '@/components/ui/Logo';
 import { MAX_CHAT_TEXT_LENGTH } from '@/lib/chat';
 
@@ -118,23 +118,44 @@ function Welcome({ onPick }: { onPick: (text: string) => void }) {
   );
 }
 
-// A message is a list of "parts": text now, tool calls later (checking slots, booking…)
+// What the customer sees while the assistant uses a tool (key = tool name on the server)
+const TOOL_LABELS: Record<string, string> = {
+  availableSlots: 'Checking free times',
+  requestAppointment: 'Sending your booking request',
+};
+
+// A message is a list of "parts": text, and tool calls (checking slots, booking…).
+// Text parts become one bubble; each tool call becomes a small status line above it.
 function MessageBubble({ message }: { message: UIMessage }) {
   const isUser = message.role === 'user';
   const text = message.parts.map((part) => (part.type === 'text' ? part.text : '')).join('');
-  if (!text) return null;
+  const toolParts = message.parts.filter(isToolUIPart);
 
   return (
-    <div className={isUser ? 'flex justify-end' : 'flex justify-start'}>
-      <p
-        className={
-          isUser
-            ? 'max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-slate-900 px-4 py-2 text-sm text-white'
-            : 'max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-bl-sm bg-white px-4 py-2 text-sm ring-1 ring-slate-200'
-        }
-      >
-        {text}
-      </p>
-    </div>
+    <>
+      {toolParts.map((part) => {
+        const label = TOOL_LABELS[getToolName(part)] ?? 'Working on it';
+        const isDone = part.state === 'output-available' || part.state === 'output-error';
+        return (
+          <p key={part.toolCallId} className="text-xs text-slate-500">
+            {isDone ? `✓ ${label}` : `${label}…`}
+          </p>
+        );
+      })}
+
+      {text && (
+        <div className={isUser ? 'flex justify-end' : 'flex justify-start'}>
+          <p
+            className={
+              isUser
+                ? 'max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-slate-900 px-4 py-2 text-sm text-white'
+                : 'max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-bl-sm bg-white px-4 py-2 text-sm ring-1 ring-slate-200'
+            }
+          >
+            {text}
+          </p>
+        </div>
+      )}
+    </>
   );
 }

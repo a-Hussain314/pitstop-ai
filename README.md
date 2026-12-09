@@ -1,36 +1,40 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Pitstop AI
 
-## Getting Started
+AI booking assistant for a car workshop in Vienna.
+A customer chats with the assistant ("I need an oil change for my Golf on Thursday"), the AI checks the free
+slots and sends a **pending** request; the staff dashboard shows it live and a colleague approves it.
 
-First, run the development server:
+Stack: Next.js (App Router) · TypeScript · tRPC · TanStack Query · Drizzle · Postgres (Neon) · Tailwind ·
+Vercel AI SDK + Google Gemini.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+> The full README (setup, architecture, demo video) is coming. Below: what is deliberately left out.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Known limitations & next steps
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### AI assistant
+- **Phone verification (new and returning customers).** Today the AI only books for phone numbers we have
+  never seen, and every request stays pending until a colleague calls that number to confirm — so a fake
+  number costs at most one call. Next: verify the number in the chat itself: the assistant asks for the
+  number, sends a one-time code by SMS (e.g. Twilio Verify), the customer types the code in the chat, and
+  only then the request is sent ("Booked — a colleague will call you to confirm"). This also lets returning
+  customers book on their existing record. Needs protection against SMS pumping fraud (rate limits per IP
+  and per number, provider fraud guard). On phone calls, the caller ID already identifies the customer.
+- **Rate limiting** on the public `/api/chat` endpoint (per IP), on top of the current request limits.
+- **Chat persistence**: store conversations by id (the browser sends only the new message, the server loads
+  the history), so the history can't be forged and staff can read what the customer said.
+- **Fallback model** when Gemini answers 503 (high demand); prune old tool results from long conversations.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Booking & data
+- Fixed 1-hour slots and a single bay (next: service durations, several bays, Postgres exclusion constraint).
+- Opening hours are constants (next: `opening_hours` / closures tables).
+- Phone numbers are normalized but not validated (next: libphonenumber-js).
+- Serial ids (next: UUID v7).
+- Last write wins on concurrent edits (next: optimistic locking with `updatedAt`).
+- Past appointments are not closed automatically (next: `done` / `no_show`, nightly job).
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### Dashboard
+- One shared staff account (next: real accounts, roles, login rate limiting, audit log).
+- Realtime signals can be missed during a reconnect gap (next: events table + resume by last event id).
+- No pagination yet (`meta` is ready for it).
+- The customer picker is not a full ARIA combobox yet (next: WAI-ARIA APG combobox pattern).
+- Google Calendar sync for the workshop's own calendar (one-way, database = source of truth, outbox + retries).
