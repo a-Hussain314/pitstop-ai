@@ -20,7 +20,7 @@ export async function POST(req: Request) {
 
   const result = streamText({
     model: chatModel,
-    instructions: bookingInstructions(), // fixed on the server: the browser can never change them
+    instructions: bookingInstructions('chat'), // fixed on the server: the browser can never change them
     messages: await convertToModelMessages(messages), // UI format (ids, parts) → model format
     tools: bookingTools, // what the model may ask us to run
     stopWhen: isStepCount(MAX_STEPS),

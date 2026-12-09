@@ -23,6 +23,8 @@ Vercel AI SDK + Google Gemini.
 - **Chat persistence**: store conversations by id (the browser sends only the new message, the server loads
   the history), so the history can't be forged and staff can read what the customer said.
 - **Fallback model** when Gemini answers 503 (high demand); prune old tool results from long conversations.
+- **Voice calls:** hang up automatically after ~30 s of silence; resume calls longer than 10 minutes
+  (session resumption); save the call transcript with the booking so staff can read what was said.
 
 ### Booking & data
 - Fixed 1-hour slots and a single bay (next: service durations, several bays, Postgres exclusion constraint).

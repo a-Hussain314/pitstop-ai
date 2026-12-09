@@ -9,8 +9,8 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const onLoginPage = pathname === '/login';
 
-  // The customer chat is public: anyone can open it without logging in
-  if (pathname === '/chat') return NextResponse.next();
+  // The customer pages are public: anyone can chat or call without logging in
+  if (pathname === '/chat' || pathname === '/voice') return NextResponse.next();
 
   if (!loggedIn && !onLoginPage) return NextResponse.redirect(new URL('/login', request.url));
   if (loggedIn && onLoginPage) return NextResponse.redirect(new URL('/', request.url));

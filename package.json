@@ -16,6 +16,7 @@
   "dependencies": {
     "@ai-sdk/google": "^4.0.133",
     "@ai-sdk/react": "^4.0.198",
+    "@google/genai": "^3.8.0",
     "@tanstack/react-query": "^5.108.4",
     "@trpc/client": "^11.36.0",
     "@trpc/server": "^11.36.0",
