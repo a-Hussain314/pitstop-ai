@@ -6,7 +6,11 @@ import { SESSION_COOKIE, isValidSession } from '@/server/session';
 // The real protection is in tRPC (protectedProcedure), where the data is.
 export function proxy(request: NextRequest) {
   const loggedIn = isValidSession(request.cookies.get(SESSION_COOKIE)?.value);
-  const onLoginPage = request.nextUrl.pathname === '/login';
+  const { pathname } = request.nextUrl;
+  const onLoginPage = pathname === '/login';
+
+  // The customer chat is public: anyone can open it without logging in
+  if (pathname === '/chat') return NextResponse.next();
 
   if (!loggedIn && !onLoginPage) return NextResponse.redirect(new URL('/login', request.url));
   if (loggedIn && onLoginPage) return NextResponse.redirect(new URL('/', request.url));

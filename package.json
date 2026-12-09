@@ -14,10 +14,13 @@
     "format": "prettier --write ."
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.133",
+    "@ai-sdk/react": "^4.0.198",
     "@tanstack/react-query": "^5.108.4",
     "@trpc/client": "^11.36.0",
     "@trpc/server": "^11.36.0",
     "@trpc/tanstack-react-query": "^11.36.0",
+    "ai": "^7.1.1",
     "date-fns": "^4.4.0",
     "date-fns-tz": "^3.2.0",
     "dotenv": "^18.0.10",
