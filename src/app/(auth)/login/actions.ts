@@ -23,7 +23,7 @@ export async function login(_previous: LoginState, formData: FormData): Promise<
     path: '/',
     maxAge: SESSION_MAX_AGE,
   });
-  redirect('/');
+  redirect('/dashboard');
 }
 
 export async function logout() {

@@ -9,11 +9,11 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const onLoginPage = pathname === '/login';
 
-  // The customer chat is public: anyone can book without logging in
-  if (pathname === '/chat') return NextResponse.next();
+  // The customer pages are public: the landing page and the chat (calls go to the phone agent)
+  if (pathname === '/' || pathname === '/chat') return NextResponse.next();
 
   if (!loggedIn && !onLoginPage) return NextResponse.redirect(new URL('/login', request.url));
-  if (loggedIn && onLoginPage) return NextResponse.redirect(new URL('/', request.url));
+  if (loggedIn && onLoginPage) return NextResponse.redirect(new URL('/dashboard', request.url));
   return NextResponse.next();
 }
 
