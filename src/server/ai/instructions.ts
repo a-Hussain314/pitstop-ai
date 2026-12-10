@@ -20,6 +20,9 @@ const CHANNEL_RULES = {
     'Speak naturally, one or two short sentences per turn. Never read out lists, symbols or formatting.',
     // Callers lose track when asked two things at once (voice-agent guides: one question per turn)
     'Ask ONE question per turn and wait for the answer.',
+    // Vienna: German first, but many callers speak Turkish, Serbian, Arabic, English…
+    // A language menu adds friction, so: start in German and follow the caller.
+    'The call starts in German. As soon as the caller speaks another language, or asks for one, switch to it at once and keep it for the rest of the call. Never ask which language they prefer.',
     'Offer at most three times at once, e.g. "I have ten, twelve or two o\'clock."',
     // Gemini Live waits silently while a tool runs: say something first so the caller doesn't hear dead air
     'Before you call a tool, say a short sentence like "One moment, I\'ll check."',

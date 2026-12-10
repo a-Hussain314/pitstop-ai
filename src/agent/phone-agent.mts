@@ -119,7 +119,7 @@ function callerSetup(callerPhone: string | undefined, caller: KnownCaller) {
         'Book for them with requestAppointmentForCaller. In step 4 read back service, weekday, date, time and car only.',
         "Only if they want to book for a different person, collect that person's details and use requestAppointment.",
       ].join('\n'),
-      greeting: `Greet ${firstName} by name, say that this number is registered under the name ${caller.name}, and ask what you can book for them.`,
+      greeting: `In German: greet ${firstName} by name, say that this number is registered under the name ${caller.name}, and ask what you can book for them.`,
       tools: [...bookingTools, callerTool(callerPhone), endCallTool],
     };
   }
@@ -128,7 +128,9 @@ function callerSetup(callerPhone: string | undefined, caller: KnownCaller) {
     extraInstructions: callerPhone
       ? `# Caller\nA new caller. Caller ID: ${callerPhone} (use it in step 3 if they agree).`
       : '# Caller\nA new caller. The caller ID is unknown: ask for their phone number in step 3.',
-    greeting: 'Welcome the caller to Pitstop and ask how you can help.',
+    // German for Vienna + one English sentence, so non-German speakers know they can switch
+    greeting:
+      'In German: welcome the caller to Pitstop. Then say in one short English sentence that they can also speak English or their own language. Then ask, in German, how you can help.',
     tools: [...bookingTools, endCallTool],
   };
 }
