@@ -98,10 +98,13 @@ function callerSetup(callerPhone: string | undefined, caller: KnownCaller) {
     const firstName = caller.name.split(' ')[0];
     return {
       extraInstructions: [
-        `CALLER: a registered customer, ${caller.name}${caller.car ? `, car: ${caller.car}` : ''}.`,
-        'They are calling from their registered number, so you already know who they are:',
-        'do NOT ask for their name, phone number or car, and book for them with requestAppointmentForCaller.',
-        'Read back the service, day and time before booking and wait for yes.',
+        '# Caller',
+        `A registered customer is calling: ${caller.name}${caller.car ? `, car: ${caller.car}` : ''}.`,
+        'They call from their registered number, so you already know their name and phone number: never ask for them.',
+        caller.car
+          ? `In step 3 only ask once if the booking is for the ${caller.car}; if it is another car, ask which one and put it in the notes.`
+          : 'In step 3 only ask for the car make and model, and put it in the notes.',
+        'Book for them with requestAppointmentForCaller. In step 4 read back service, weekday, date, time and car only.',
         "Only if they want to book for a different person, collect that person's details and use requestAppointment.",
       ].join('\n'),
       greeting: `Greet ${firstName} by name, say that this number is registered under the name ${caller.name}, and ask what you can book for them.`,
@@ -111,9 +114,9 @@ function callerSetup(callerPhone: string | undefined, caller: KnownCaller) {
   return {
     // A new number: caller ID still saves them from dictating it
     extraInstructions: callerPhone
-      ? `The caller is calling from ${callerPhone}. Ask if they want to book with this number instead of asking them to dictate one, and still read it back digit by digit.`
-      : '',
-    greeting: 'Greet the caller briefly and ask how you can help.',
+      ? `# Caller\nA new caller. Caller ID: ${callerPhone} (use it in step 3 if they agree).`
+      : '# Caller\nA new caller. The caller ID is unknown: ask for their phone number in step 3.',
+    greeting: 'Welcome the caller to Pitstop and ask how you can help.',
     tools: [...bookingTools, endCallTool],
   };
 }
