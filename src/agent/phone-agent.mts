@@ -77,6 +77,9 @@ const callerTool = (callerPhone: string) =>
 // then closes the session and deletes the room, which disconnects the phone caller.
 const endCallTool = beta.createEndCallTool({
   endInstructions: 'Only say goodbye if you have not said it yet.',
+  // Second guard for the bug above: ending the call must never replace the booking itself
+  extraDescription:
+    'Never end the call while a booking the caller agreed to has not been sent with the booking tool and confirmed by its result.',
 });
 
 type KnownCaller = { known: true; name: string; car: string | null } | { known: false };

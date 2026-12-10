@@ -43,3 +43,6 @@ next-env.d.ts
 
 # editor
 .vscode/
+
+# phone agent log (npm run agent | Tee-Object agent.log)
+agent.log

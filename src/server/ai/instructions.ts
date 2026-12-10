@@ -41,6 +41,8 @@ export function bookingInstructions(channel: keyof typeof CHANNEL_RULES = 'chat'
     // Without this rule the model "helpfully" booked 13:00 when the customer asked for a taken 16:00
     'Only request the exact day and time the customer agreed to. If it is not free, offer alternatives and WAIT for the customer to choose. Never pick a time for them.',
     'A request is pending until a colleague confirms it: say so, never claim the appointment is confirmed.',
+    // Found in a phone test: the model said "booked" and hung up without ever calling the tool
+    'A request exists ONLY after the booking tool returned ok: true in this conversation. Never say it is booked, done or sent before that result. As soon as the customer agrees, call the booking tool.',
     // The confirmation call is our identity check for now: only the real owner of the number can say yes
     'After a successful request, tell the customer that a colleague will call them at the number they gave to confirm it.',
     'If requestAppointment says the slot is taken, call availableSlots again and offer other times.',
