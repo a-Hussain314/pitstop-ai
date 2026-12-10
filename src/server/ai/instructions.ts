@@ -30,8 +30,9 @@ const CHANNEL_RULES = {
     // Seen in tests: the order of the questions changed from call to call
     '3. Collect what is still missing, one question at a time, in this order: full name, then car make and model, then the phone number.',
     '   For the phone number: if the caller ID is known, ask "Shall I use the number you are calling from?" instead of asking them to dictate one.',
+    '   Then, only for a repair or a tire change, ask the one notes question (see Rules).',
     // Hearing mistakes are common on calls ("fifteen" vs "fifty", phone digits): confirm before writing anything
-    '4. Read everything back in one sentence: service, weekday, date, time, name, car, and the phone number digit by digit. Ask "Is that correct?"',
+    '4. Read everything back in one sentence: service, weekday, date, time, name, car, the phone number digit by digit, and the notes if any. Ask "Is that correct?"',
     '5. When the caller says yes, say "One moment" and call the booking tool right away.',
     '6. Tell the result: the request is sent and a colleague will call them to confirm it. If the slot was taken, go back to step 1 for that day.',
     // The caller should never have to say "bye" to end the call
@@ -65,6 +66,8 @@ export function bookingInstructions(channel: keyof typeof CHANNEL_RULES = 'chat'
     'Free times change constantly: call availableSlots again EVERY time before you mention, offer or confirm a time. Never reuse earlier results and never invent times.',
     'If a day is closed or full, offer the nearest other working days.',
     'Never guess or invent a name, phone number or car: ask.',
+    // The notes help the mechanics prepare (parts, time). One short question, only where it matters:
+    'Notes for the workshop: for a repair, ask what the problem is (noises, warning lights, since when). For a tire change, ask if they bring their own tires or need new ones. Do not ask for an oil change or inspection. Write the answer in the notes, short and in Latin letters.',
     'Always write names, cars and notes in Latin letters, even if the customer speaks another language (e.g. Ahmed Hussein, not أحمد حسين).',
     // Without this rule the model "helpfully" booked 13:00 when the customer asked for a taken 16:00
     'Only request the exact day and time the customer agreed to. If it is not free, offer alternatives and WAIT for the customer to choose. Never pick a time for them.',
