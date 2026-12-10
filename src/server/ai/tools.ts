@@ -1,7 +1,7 @@
 import { tool } from 'ai';
 import { z } from 'zod';
 import { formatInTimeZone } from 'date-fns-tz';
-import { WORKSHOP_TZ, workshopTime } from '@/lib/time';
+import { WORKSHOP_TZ, isWorkingDay, workshopTime } from '@/lib/time';
 import { getFreeSlots } from '@/server/booking/slots';
 import { requestAppointment } from '@/server/booking/request-appointment';
 import { availableSlotsInput, bookingToolSchemas, requestAppointmentInput } from './tool-schemas';
@@ -15,11 +15,17 @@ export const bookingToolDefinitions = {
   availableSlots: {
     ...bookingToolSchemas.availableSlots,
     run: async ({ date }: z.infer<typeof availableSlotsInput>) => {
-      const slots = await getFreeSlots(date);
       // Model-friendly output: plain strings in Vienna time + the weekday, so it never mixes up days
+      const weekday = formatInTimeZone(workshopTime(date, 12), WORKSHOP_TZ, 'EEEE');
+      // A closed day says so explicitly: an empty list alone let the model "book" a Saturday
+      if (!isWorkingDay(date)) {
+        return { date, weekday, open: false, freeTimes: [], note: 'CLOSED: the workshop is closed on weekends.' };
+      }
+      const slots = await getFreeSlots(date);
       return {
         date,
-        weekday: formatInTimeZone(workshopTime(date, 12), WORKSHOP_TZ, 'EEEE'),
+        weekday,
+        open: true,
         freeTimes: slots.map((slot) => formatInTimeZone(slot, WORKSHOP_TZ, 'HH:mm')),
       };
     },

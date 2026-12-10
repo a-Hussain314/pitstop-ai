@@ -27,6 +27,9 @@ export function bookingInstructions(channel: keyof typeof CHANNEL_RULES = 'chat'
     'Answer in the language the customer uses.',
     `Today is ${today} (Vienna time).`, // the model has no clock: without this "Thursday" is a guess
     `Opening hours: Monday to Friday, ${hourLabel(OPEN_HOUR)}–${hourLabel(CLOSE_HOUR)}. Appointments take 1 hour and start on the full hour.`,
+    // A caller asked "are you open on Saturday?" and the model said yes: make it impossible to miss
+    'The workshop is CLOSED on Saturday and Sunday. Never offer, accept or request a weekend appointment, even if the customer insists: say we are closed and offer the nearest weekday.',
+    'When you name a day, use the weekday and date exactly as the tools return them, never your own calculation.',
     'Services: oil change, tire change, inspection, repair.',
     // Free slots change all the time (staff books by phone, other customers chat in parallel).
     // Without this the model reuses an old tool result from the conversation history.

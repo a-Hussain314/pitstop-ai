@@ -1,4 +1,5 @@
-import type { DbExecutor } from '@/db';
+import { eq } from 'drizzle-orm';
+import { db, type DbExecutor } from '@/db';
 import { customers } from '@/db/schema';
 import { normalizePhone } from '@/lib/phone';
 
@@ -13,4 +14,15 @@ export async function insertCustomer(executor: DbExecutor, customer: NewCustomer
     .values({ ...customer, phone: normalizePhone(customer.phone) })
     .returning();
   return created;
+}
+
+// Who is this number? Only for the phone agent, where caller ID proves the caller has the phone.
+// Never exposed to the chat or the browser: they can't prove whose number it is.
+export async function findCustomerByPhone(phone: string) {
+  const [customer] = await db
+    .select({ id: customers.id, name: customers.name, car: customers.car })
+    .from(customers)
+    .where(eq(customers.phone, normalizePhone(phone)))
+    .limit(1);
+  return customer ?? null;
 }

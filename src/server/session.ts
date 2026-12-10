@@ -15,7 +15,7 @@ function env(name: 'ADMIN_USERNAME' | 'ADMIN_PASSWORD' | 'SESSION_SECRET'): stri
 
 // Constant-time comparison: the time it takes doesn't reveal how many characters matched.
 // Hashing first makes both sides the same length, which timingSafeEqual requires.
-function safeEqual(a: string, b: string): boolean {
+export function safeEqual(a: string, b: string): boolean {
   const hash = (s: string) => createHash('sha256').update(s).digest();
   return timingSafeEqual(hash(a), hash(b));
 }

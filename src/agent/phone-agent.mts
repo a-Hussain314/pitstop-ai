@@ -4,37 +4,41 @@
 //   LiveKit Cloud  → answers the phone number, puts the caller in a "room", sends us a job
 //   this file      → joins the room, connects to Gemini Live, streams audio both ways, runs tools
 //   Gemini Live    → the brain: understands the caller, decides which tool to call, speaks
-//   our Vercel API → /api/voice/tool runs the booking logic and talks to the database
+//   our Vercel API → /api/agent/tool (agent-only) runs the booking logic and talks to the database
 //
 // It does what VoiceCall.tsx does in the browser, but on a server, because a phone has no browser.
-// Least privilege: this process holds only a Gemini key, never DATABASE_URL.
+// Least privilege: this process holds only a Gemini key and the agent secret, never DATABASE_URL.
 //
 // Run locally:  npm run agent        (connects to LiveKit Cloud and waits for calls)
-import 'dotenv/config'; // load .env (LIVEKIT_*, GOOGLE_API_KEY, PITSTOP_API_URL) before anything else
+import 'dotenv/config'; // load .env (LIVEKIT_*, GOOGLE_API_KEY, PITSTOP_API_URL, AGENT_SECRET) before anything else
 import { fileURLToPath } from 'node:url';
 import { type JobContext, ServerOptions, beta, cli, defineAgent, llm, voice } from '@livekit/agents';
 import * as google from '@livekit/agents-plugin-google';
 import { bookingInstructions } from '@/server/ai/instructions';
 import { VOICE_MODEL } from '@/server/ai/model';
-import { bookingToolSchemas, type BookingToolName } from '@/server/ai/tool-schemas';
+import type { PhoneToolName } from '@/server/ai/phone';
+import { bookingToolSchemas, callerToolSchemas } from '@/server/ai/tool-schemas';
 
 // Where our Next.js app runs: localhost while testing, the Vercel URL once the agent is deployed
 const API_URL = process.env.PITSTOP_API_URL ?? 'http://localhost:3000';
+// Proves to /api/agent/tool that the request comes from THIS agent (that route trusts caller ID)
+const AGENT_SECRET = process.env.AGENT_SECRET;
+if (!AGENT_SECRET) throw new Error('AGENT_SECRET is not set (see .env.example)');
 
-// Gemini asked for a tool → we don't touch the database here, we ask our own API (same route the
-// browser uses). It validates the arguments again and returns business errors as values
+// Everything that needs the database goes through our own API (agent-only route).
+// It validates the arguments again and returns business errors as values
 // (slot_taken, phone_registered, invalid_input), which we hand back to Gemini unchanged.
-async function runToolOnServer(name: BookingToolName, args: unknown) {
+async function callServer(name: PhoneToolName, args: unknown, callerPhone?: string) {
   try {
-    const response = await fetch(`${API_URL}/api/voice/tool`, {
+    const response = await fetch(`${API_URL}/api/agent/tool`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name, args }),
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${AGENT_SECRET}` },
+      body: JSON.stringify({ name, args, callerPhone }),
       signal: AbortSignal.timeout(10_000), // never leave the caller in silence forever
     });
     return await response.json();
   } catch (error) {
-    console.error('❌ tool request failed', name, error);
+    console.error('❌ agent request failed', name, error);
     return { ok: false, reason: 'server_error' }; // Gemini apologises instead of going quiet
   }
 }
@@ -46,15 +50,25 @@ const bookingTools = [
     name: 'availableSlots',
     description: bookingToolSchemas.availableSlots.description,
     parameters: bookingToolSchemas.availableSlots.inputSchema,
-    execute: (args) => runToolOnServer('availableSlots', args),
+    execute: (args) => callServer('availableSlots', args),
   }),
   llm.tool({
     name: 'requestAppointment',
     description: bookingToolSchemas.requestAppointment.description,
     parameters: bookingToolSchemas.requestAppointment.inputSchema,
-    execute: (args) => runToolOnServer('requestAppointment', args),
+    execute: (args) => callServer('requestAppointment', args),
   }),
 ];
+
+// Phone only, registered callers only: book for the person who is calling.
+// The model sends service/day/time; the NUMBER is added here from caller ID, never by the model.
+const callerTool = (callerPhone: string) =>
+  llm.tool({
+    name: 'requestAppointmentForCaller',
+    description: callerToolSchemas.requestAppointmentForCaller.description,
+    parameters: callerToolSchemas.requestAppointmentForCaller.inputSchema,
+    execute: (args) => callServer('requestAppointmentForCaller', args, callerPhone),
+  });
 
 // Hanging up: LiveKit's ready-made tool. It waits until the goodbye has been played,
 // then closes the session and deletes the room, which disconnects the phone caller.
@@ -62,10 +76,45 @@ const endCallTool = beta.createEndCallTool({
   endInstructions: 'Only say goodbye if you have not said it yet.',
 });
 
+type KnownCaller = { known: true; name: string; car: string | null } | { known: false };
+
+// Who is calling decides the extra instructions, the greeting and the tools
+function callerSetup(callerPhone: string | undefined, caller: KnownCaller) {
+  if (callerPhone && caller.known) {
+    const firstName = caller.name.split(' ')[0];
+    return {
+      extraInstructions: [
+        `CALLER: a registered customer, ${caller.name}${caller.car ? `, car: ${caller.car}` : ''}.`,
+        'They are calling from their registered number, so you already know who they are:',
+        'do NOT ask for their name, phone number or car, and book for them with requestAppointmentForCaller.',
+        'Read back the service, day and time before booking and wait for yes.',
+        "Only if they want to book for a different person, collect that person's details and use requestAppointment.",
+      ].join('\n'),
+      greeting: `Greet ${firstName} by name, say that this number is registered under the name ${caller.name}, and ask what you can book for them.`,
+      tools: [...bookingTools, callerTool(callerPhone), endCallTool],
+    };
+  }
+  return {
+    // A new number: caller ID still saves them from dictating it
+    extraInstructions: callerPhone
+      ? `The caller is calling from ${callerPhone}. Ask if they want to book with this number instead of asking them to dictate one, and still read it back digit by digit.`
+      : '',
+    greeting: 'Greet the caller briefly and ask how you can help.',
+    tools: [...bookingTools, endCallTool],
+  };
+}
+
 class BookingAgent extends voice.Agent {
+  constructor(
+    options: voice.AgentOptions<unknown>,
+    private readonly greeting: string,
+  ) {
+    super(options);
+  }
+
   // Runs once when the agent joins the call: on the phone the agent speaks first
   override async onEnter() {
-    this.session.generateReply({ instructions: 'Greet the caller briefly and ask how you can help.' });
+    this.session.generateReply({ instructions: this.greeting });
   }
 }
 
@@ -74,13 +123,14 @@ export default defineAgent({
   entry: async (ctx: JobContext) => {
     await ctx.connect(); // join the room the caller is in
 
-    // On a phone call LiveKit tells us the caller's number (caller ID). It can be spoofed,
-    // so it only saves the caller from dictating it; staff still confirm every booking by phone.
-    const caller = await ctx.waitForParticipant();
-    const callerPhone = caller.attributes['sip.phoneNumber'];
-    const callerInfo = callerPhone
-      ? `\nThe caller is calling from ${callerPhone}. Ask if they want to book with this number instead of asking them to dictate one, and still read it back digit by digit.`
-      : '';
+    // On a phone call LiveKit tells us the caller's number (caller ID) from the phone network.
+    // Owning the phone that calls is our identity check for registered customers.
+    // It can be spoofed, so bookings stay PENDING and staff still confirm by phone.
+    const participant = await ctx.waitForParticipant();
+    const callerPhone = participant.attributes['sip.phoneNumber'];
+    // Look the number up BEFORE greeting: a known customer is greeted by name, no waiting later
+    const caller: KnownCaller = callerPhone ? await callServer('lookupCaller', {}, callerPhone) : { known: false };
+    const setup = callerSetup(callerPhone, caller);
 
     const session = new voice.AgentSession({
       // Gemini Live = the brain. The plugin reads GOOGLE_API_KEY from the environment.
@@ -89,10 +139,10 @@ export default defineAgent({
 
     await session.start({
       room: ctx.room,
-      agent: new BookingAgent({
-        instructions: bookingInstructions('voice') + callerInfo,
-        tools: [...bookingTools, endCallTool],
-      }),
+      agent: new BookingAgent(
+        { instructions: [bookingInstructions('voice'), setup.extraInstructions].join('\n'), tools: setup.tools },
+        setup.greeting,
+      ),
     });
   },
 });
