@@ -82,6 +82,18 @@ const endCallTool = beta.createEndCallTool({
     'Never end the call while a booking the caller agreed to has not been sent with the booking tool and confirmed by its result.',
 });
 
+// Voice activity detection on Gemini's side, tuned for phone audio (8 kHz, background noise):
+// HIGH start sensitivity so short answers like "yes" or "no, thanks" count as speech.
+// The values are the enum strings of @google/genai; the plugin bundles its own copy of that package,
+// so we type them through the plugin's options instead of importing the enum.
+type RealtimeOptions = NonNullable<ConstructorParameters<typeof google.realtime.RealtimeModel>[0]>;
+const PHONE_VAD = {
+  automaticActivityDetection: {
+    startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
+    prefixPaddingMs: 100, // speech must last 100 ms before it counts: short, so "yes" is caught
+  },
+} as unknown as RealtimeOptions['realtimeInputConfig'];
+
 type KnownCaller = { known: true; name: string; car: string | null } | { known: false };
 
 // Who is calling? Asked once, before the greeting, so a known customer is greeted by name.
@@ -149,7 +161,18 @@ export default defineAgent({
 
     const session = new voice.AgentSession({
       // Gemini Live = the brain. The plugin reads GOOGLE_API_KEY from the environment.
-      llm: new google.realtime.RealtimeModel({ model: VOICE_MODEL, voice: 'Puck' }),
+      llm: new google.realtime.RealtimeModel({ model: VOICE_MODEL, voice: 'Puck', realtimeInputConfig: PHONE_VAD }),
+      // After 8 s of silence on both sides the caller counts as "away" (default: 15 s)
+      userAwayTimeout: 8,
+    });
+
+    // Silence on the line: ask again instead of waiting. In tests the phone VAD sometimes missed a
+    // short "yes" or "no thanks", and both sides waited for each other.
+    session.on(voice.AgentSessionEventTypes.UserStateChanged, (event) => {
+      if (event.newState !== 'away') return;
+      session.generateReply({
+        instructions: 'The caller has been quiet. Briefly repeat your last question, or ask if they are still there.',
+      });
     });
 
     await session.start({
