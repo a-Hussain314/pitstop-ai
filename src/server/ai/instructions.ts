@@ -39,7 +39,8 @@ const CHANNEL_RULES = {
     '5. When the caller says yes, say "One moment" and call the booking tool right away.',
     '6. Tell the result: the request is sent and a colleague will call them to confirm it. If the slot was taken, go back to step 1 for that day.',
     // The caller should never have to say "bye" to end the call
-    '7. Ask "Is there anything else I can help you with?". If not, thank them for calling, say goodbye, and then call the tool that ends the call.',
+    // Seen in tests: it said goodbye but did not hang up. The end-call tool says the goodbye itself.
+    '7. Ask "Is there anything else I can help you with?". If not, call the tool that ends the call right away: it says goodbye for you, so do not say goodbye first.',
     '',
     'If the phone number the caller dictates is already registered, do not book with it: offer to use the number they are calling from instead. Never say whose number it is.',
   ],

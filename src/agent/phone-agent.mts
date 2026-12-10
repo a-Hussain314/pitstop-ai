@@ -75,24 +75,14 @@ const callerTool = (callerPhone: string) =>
 
 // Hanging up: LiveKit's ready-made tool. It waits until the goodbye has been played,
 // then closes the session and deletes the room, which disconnects the phone caller.
+// The tool itself makes the model say goodbye (endInstructions), so the model calls it FIRST
+// instead of saying goodbye and then forgetting to hang up (seen in tests).
 const endCallTool = beta.createEndCallTool({
-  endInstructions: 'Only say goodbye if you have not said it yet.',
+  endInstructions: "Thank the caller for calling Pitstop and say goodbye in the caller's language.",
   // Second guard for the bug above: ending the call must never replace the booking itself
   extraDescription:
     'Never end the call while a booking the caller agreed to has not been sent with the booking tool and confirmed by its result.',
 });
-
-// Voice activity detection on Gemini's side, tuned for phone audio (8 kHz, background noise):
-// HIGH start sensitivity so short answers like "yes" or "no, thanks" count as speech.
-// The values are the enum strings of @google/genai; the plugin bundles its own copy of that package,
-// so we type them through the plugin's options instead of importing the enum.
-type RealtimeOptions = NonNullable<ConstructorParameters<typeof google.realtime.RealtimeModel>[0]>;
-const PHONE_VAD = {
-  automaticActivityDetection: {
-    startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
-    prefixPaddingMs: 100, // speech must last 100 ms before it counts: short, so "yes" is caught
-  },
-} as unknown as RealtimeOptions['realtimeInputConfig'];
 
 type KnownCaller = { known: true; name: string; car: string | null } | { known: false };
 
@@ -163,17 +153,19 @@ export default defineAgent({
 
     const session = new voice.AgentSession({
       // Gemini Live = the brain. The plugin reads GOOGLE_API_KEY from the environment.
-      llm: new google.realtime.RealtimeModel({ model: VOICE_MODEL, voice: 'Puck', realtimeInputConfig: PHONE_VAD }),
-      // After 8 s of silence on both sides the caller counts as "away" (default: 15 s)
-      userAwayTimeout: 8,
+      llm: new google.realtime.RealtimeModel({ model: VOICE_MODEL, voice: 'Puck' }),
+      // After 10 s of silence on both sides the caller counts as "away" (default: 15 s)
+      userAwayTimeout: 10,
     });
 
-    // Silence on the line: ask again instead of waiting. In tests the phone VAD sometimes missed a
-    // short "yes" or "no thanks", and both sides waited for each other.
+    // Silence on the line: ask again instead of waiting. In tests Gemini's voice detection sometimes
+    // missed a short "yes" or "no thanks" on the phone, and both sides waited for each other.
+    // (Raising its sensitivity was worse: line noise interrupted the agent and cancelled tool calls.)
     session.on(voice.AgentSessionEventTypes.UserStateChanged, (event) => {
       if (event.newState !== 'away') return;
       session.generateReply({
-        instructions: 'The caller has been quiet. Briefly repeat your last question, or ask if they are still there.',
+        instructions:
+          'The caller has been quiet. If the conversation is finished, call the tool that ends the call now. Otherwise briefly repeat your last question.',
       });
     });
 
