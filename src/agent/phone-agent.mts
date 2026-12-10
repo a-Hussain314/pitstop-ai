@@ -46,6 +46,17 @@ async function callServer(name: AgentToolName, args: unknown, callerPhone?: stri
   }
 }
 
+// The voice model can be switched without a code change, e.g. PHONE_VOICE_MODEL=gemini-3.8-live
+// (GA, Sep 2026) to compare it with the default gemini-3.1-flash-live-preview.
+const PHONE_MODEL = process.env.PHONE_VOICE_MODEL ?? VOICE_MODEL;
+type RealtimeOptions = NonNullable<ConstructorParameters<typeof google.realtime.RealtimeModel>[0]>;
+// Newer Live models call tools NON_BLOCKING by default (they keep talking while a tool runs).
+// We keep BLOCKING: the model must not talk about free times or a booking before it has the result.
+// ('BLOCKING' is the enum string of @google/genai; the plugin bundles its own copy of that package.)
+// Only set for those newer models: 3.1 knows synchronous tools only and needs no setting.
+const isNewerLiveModel = /3\.8|gemini-4-live/.test(PHONE_MODEL);
+const TOOL_BEHAVIOR = isNewerLiveModel ? ('BLOCKING' as unknown as RealtimeOptions['toolBehavior']) : undefined;
+
 // What happened in THIS call, so code (not the model's memory) can check the booking was sent
 type CallState = { offeredTimes: boolean; requestSent: boolean; warnedBeforeHangUp: boolean };
 
@@ -189,7 +200,7 @@ export default defineAgent({
 
     const session = new voice.AgentSession({
       // Gemini Live = the brain. The plugin reads GOOGLE_API_KEY from the environment.
-      llm: new google.realtime.RealtimeModel({ model: VOICE_MODEL, voice: 'Puck' }),
+      llm: new google.realtime.RealtimeModel({ model: PHONE_MODEL, voice: 'Puck', toolBehavior: TOOL_BEHAVIOR }),
       // After 10 s of silence on both sides the caller counts as "away" (default: 15 s)
       userAwayTimeout: 10,
     });
