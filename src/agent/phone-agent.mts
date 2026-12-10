@@ -75,10 +75,11 @@ const callerTool = (callerPhone: string) =>
 
 // Hanging up: LiveKit's ready-made tool. It waits until the goodbye has been played,
 // then closes the session and deletes the room, which disconnects the phone caller.
-// The tool itself makes the model say goodbye (endInstructions), so the model calls it FIRST
-// instead of saying goodbye and then forgetting to hang up (seen in tests).
+// The goodbye is spoken in the SAME turn as the tool call: LiveKit waits until that audio has
+// played, then hangs up. (Asking for the goodbye AFTER the tool did not work with Gemini 3.1:
+// the reply came back empty and the caller heard the line drop without a word.)
 const endCallTool = beta.createEndCallTool({
-  endInstructions: "Thank the caller for calling Pitstop and say goodbye in the caller's language.",
+  endInstructions: null, // nothing to say after hanging up
   // Second guard for the bug above: ending the call must never replace the booking itself
   extraDescription:
     'Never end the call while a booking the caller agreed to has not been sent with the booking tool and confirmed by its result.',
