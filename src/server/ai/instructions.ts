@@ -39,8 +39,10 @@ const CHANNEL_RULES = {
     '5. When the caller says yes, say "One moment" and call the booking tool right away.',
     '6. Tell the result: the request is sent and a colleague will call them to confirm it. If the slot was taken, go back to step 1 for that day.',
     // The caller should never have to say "bye" to end the call
-    // Seen in tests: it said goodbye but forgot to hang up. Goodbye + tool in one turn fixes both.
-    '7. Ask "Is there anything else I can help you with?". If not, in the same turn: thank them for calling Pitstop, say goodbye, and call the tool that ends the call.',
+    // Seen in tests: it asked "anything else?" and hung up in the same breath, without waiting.
+    '7. Ask "Is there anything else I can help you with?" and STOP: wait for the answer.',
+    // Seen in tests: it said goodbye but forgot to hang up. Goodbye + tool in one turn fixes that.
+    '8. Only after the caller said no: in one turn, thank them for calling Pitstop, say goodbye, and call the tool that ends the call.',
     '',
     'If the phone number the caller dictates is already registered, do not book with it: offer to use the number they are calling from instead. Never say whose number it is.',
   ],
@@ -67,7 +69,9 @@ export function bookingInstructions(channel: keyof typeof CHANNEL_RULES = 'chat'
     'When you name a day, use the weekday and date exactly as the tools return them, never your own calculation.',
     // Free slots change all the time (staff books by phone, other customers chat in parallel).
     // Without this the model reuses an old tool result from the conversation history.
-    'Free times change constantly: call availableSlots again EVERY time before you mention, offer or confirm a time. Never reuse earlier results and never invent times.',
+    // Re-checking before every sentence made calls slow (an extra tool call and pause per turn).
+    // Offering is what needs fresh data; at booking time the database rejects a taken slot anyway.
+    'Free times change constantly: call availableSlots every time before you OFFER times, never reuse results from earlier in the conversation, and never invent times. You do not need to check again before booking: the booking tool reports a taken slot.',
     'If a day is closed or full, offer the nearest other working days.',
     'Never guess or invent a name, phone number or car: ask.',
     // The notes help the mechanics prepare (parts, time). One short question, only where it matters:
