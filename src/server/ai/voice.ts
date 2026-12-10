@@ -1,11 +1,8 @@
 import { z } from 'zod';
 import { GoogleGenAI, Modality, type FunctionDeclaration, type LiveConnectConfig } from '@google/genai';
 import { bookingInstructions } from './instructions';
+import { VOICE_MODEL } from './model';
 import { bookingToolDefinitions, type BookingToolName } from './tools';
-
-// Gemini Live model on the free tier (audio in, audio out). Tool calls are synchronous:
-// the model waits silently until we send the result.
-export const VOICE_MODEL = 'gemini-3.1-flash-live-preview';
 
 // Server-side client with the REAL key. Ephemeral tokens only exist in the v1alpha API.
 const google = new GoogleGenAI({

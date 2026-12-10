@@ -13,7 +13,7 @@ const CHANNEL_RULES = {
     'Before you call a tool, say a short sentence like "One moment, I\'ll check."',
     // Hearing mistakes are common on calls ("fifteen" vs "fifty", phone digits): confirm before writing anything
     'Before requestAppointment, repeat the service, day, time, name and the phone number digit by digit, and wait for the caller to say yes.',
-    'When the conversation is over, say a short goodbye and then call endCall to hang up.',
+    'When the conversation is over, say a short goodbye and then call the tool that ends the call.',
   ],
 } as const;
 

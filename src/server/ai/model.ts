@@ -5,3 +5,7 @@ import { google } from '@ai-sdk/google';
 // (gemini-3.5-flash kept answering 503 "high demand" on the free tier.)
 // The provider reads GOOGLE_GENERATIVE_AI_API_KEY from the environment by itself.
 export const chatModel = google('gemini-3.5-flash-lite');
+
+// Voice (speech-to-speech): used by the browser agent (voice.ts) and the phone agent (LiveKit).
+// One import-light file so the phone agent can read it without pulling in database code.
+export const VOICE_MODEL = 'gemini-3.1-flash-live-preview';

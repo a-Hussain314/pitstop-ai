@@ -11,12 +11,16 @@
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",
     "db:seed": "tsx src/db/seed.ts",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "agent": "tsx src/agent/phone-agent.mts dev",
+    "agent:start": "tsx src/agent/phone-agent.mts start"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.133",
     "@ai-sdk/react": "^4.0.198",
     "@google/genai": "^3.8.0",
+    "@livekit/agents": "^1.11.1",
+    "@livekit/agents-plugin-google": "^1.11.1",
     "@tanstack/react-query": "^5.108.4",
     "@trpc/client": "^11.36.0",
     "@trpc/server": "^11.36.0",
@@ -26,6 +30,7 @@
     "date-fns-tz": "^3.2.0",
     "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
+    "livekit-server-sdk": "^2.20.2",
     "next": "16.5.0",
     "postgres": "^4.2.0",
     "react": "19.3.1",
