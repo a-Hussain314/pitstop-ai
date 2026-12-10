@@ -1,5 +1,6 @@
 import { logout } from '@/app/(auth)/login/actions';
 import { Logo } from '@/components/ui/Logo';
+import { WORKSHOP_PHONE } from '@/lib/contact';
 
 // Wraps every dashboard page: header with the app name and a log-out button.
 // The "logged in?" check is NOT here: proxy.ts redirects, and every tRPC procedure verifies the session.
@@ -15,15 +16,21 @@ export default function DashboardLayout({ children }: LayoutProps<'/'>) {
               <p className="text-xs text-slate-500">Workshop dashboard</p>
             </div>
           </div>
-          {/* A form + Server Action: works without any client JavaScript */}
-          <form action={logout}>
-            <button
-              type="submit"
-              className="rounded-lg px-3 py-1.5 text-sm text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"
-            >
-              Log out
-            </button>
-          </form>
+          <div className="flex items-center gap-4">
+            {/* The number customers call: the AI phone agent answers and creates PENDING requests here */}
+            <a href={WORKSHOP_PHONE.href} className="hidden text-sm text-slate-500 sm:block">
+              AI phone line <span className="font-medium text-slate-900">{WORKSHOP_PHONE.display}</span>
+            </a>
+            {/* A form + Server Action: works without any client JavaScript */}
+            <form action={logout}>
+              <button
+                type="submit"
+                className="rounded-lg px-3 py-1.5 text-sm text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"
+              >
+                Log out
+              </button>
+            </form>
+          </div>
         </div>
       </header>
       <main className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">{children}</main>

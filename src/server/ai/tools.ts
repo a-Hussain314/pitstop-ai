@@ -7,9 +7,8 @@ import { requestAppointment } from '@/server/booking/request-appointment';
 import { availableSlotsInput, bookingToolSchemas, requestAppointmentInput } from './tool-schemas';
 
 // ONE definition per tool: what the model reads (description + input schema, from tool-schemas.ts)
-// and what we run. The chat (AI SDK, below) and the browser voice agent (Gemini Live, voice.ts) are
-// built from these, so every channel offers exactly the same tools with the same rules.
-// The phone agent (LiveKit) imports only tool-schemas.ts and runs the tools through /api/voice/tool.
+// and what we run. The chat (AI SDK, below) and the phone agent (via /api/agent/tool, agent-tools.ts)
+// both use these, so every channel offers exactly the same tools with the same rules.
 
 export const bookingToolDefinitions = {
   availableSlots: {

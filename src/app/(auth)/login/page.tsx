@@ -5,7 +5,9 @@ import { login, type LoginState } from './actions';
 import { TextField } from '@/components/ui/TextField';
 import { PasswordField } from '@/components/ui/PasswordField';
 import { buttonPrimary } from '@/components/ui/Modal';
+import Link from 'next/link';
 import { Logo } from '@/components/ui/Logo';
+import { WORKSHOP_PHONE } from '@/lib/contact';
 
 export default function LoginPage() {
   // useActionState: runs the Server Action on submit, gives back its result and a pending flag
@@ -37,6 +39,18 @@ export default function LoginPage() {
             {isPending ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
+
+        {/* This page is the site's entry point: customers book by chat or by phone, no login */}
+        <p className="mt-6 text-center text-sm text-slate-500">
+          Customer?{' '}
+          <Link href="/chat" className="font-medium text-slate-900 underline">
+            Book in the chat
+          </Link>{' '}
+          or call{' '}
+          <a href={WORKSHOP_PHONE.href} className="font-medium text-slate-900 underline">
+            {WORKSHOP_PHONE.display}
+          </a>
+        </p>
       </div>
     </main>
   );

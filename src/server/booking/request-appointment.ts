@@ -43,7 +43,7 @@ function booked(startsAt: Date, { date, time }: AppointmentSlot): AppointmentReq
   return { ok: true, date, weekday: formatInTimeZone(startsAt, WORKSHOP_TZ, 'EEEE'), time, status: 'pending' };
 }
 
-// Chat, browser voice and phone (for someone else): a NEW customer + a PENDING appointment.
+// Chat, and phone calls for someone else: a NEW customer + a PENDING appointment.
 // Same rule and same inserts as the staff dashboard; only the policy differs (pending, source 'ai').
 export async function requestAppointment(request: AppointmentRequest): Promise<AppointmentRequestResult> {
   const { name, phone, car, ...slot } = request;
@@ -70,7 +70,7 @@ export async function requestAppointment(request: AppointmentRequest): Promise<A
     return booked(startsAt, slot);
   } catch (err) {
     const rule = violatedUniqueRule(err);
-    // A known number: in chat or browser anyone could type someone else's number, so the AI never
+    // A known number: in the chat anyone could type someone else's number, so the AI never
     // books for it and never says whose it is. (Phone calls: requestAppointmentForCaller below.)
     if (rule === UNIQUE_CUSTOMER_PHONE) return { ok: false, reason: 'phone_registered' };
     if (rule) return { ok: false, reason: 'slot_taken' }; // the hour was booked since availableSlots

@@ -3,11 +3,11 @@ import { CLOSE_HOUR, OPEN_HOUR, WORKSHOP_TZ } from '@/lib/time';
 
 const hourLabel = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
 
-// Extra rules per channel: people READ a chat but LISTEN to a call
+// Extra rules per channel: people READ a chat but LISTEN to a phone call
 const CHANNEL_RULES = {
   chat: ['Keep answers short and friendly. Reply in plain text, no markdown.'],
-  voice: [
-    'You are on a phone call. Greet the caller briefly and ask how you can help.',
+  phone: [
+    'You are on a phone call.', // the greeting itself depends on the caller: see phone-agent.mts
     'Speak naturally in short sentences. Never read out lists, symbols or formatting.',
     // Gemini Live waits silently while a tool runs: say something first so the caller doesn't hear dead air
     'Before you call a tool, say a short sentence like "One moment, I\'ll check."',
@@ -17,7 +17,7 @@ const CHANNEL_RULES = {
   ],
 } as const;
 
-// What the booking assistant is and how it behaves (the "system prompt"), for the chat or the voice agent.
+// What the booking assistant is and how it behaves (the "system prompt"), for the chat or the phone agent.
 // A FUNCTION, not a constant: "today" must be computed on every request / call.
 // A serverless instance can live for days; a constant would freeze the date of its cold start.
 export function bookingInstructions(channel: keyof typeof CHANNEL_RULES = 'chat', now = new Date()): string {

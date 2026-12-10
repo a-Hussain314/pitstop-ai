@@ -1,11 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import Link from 'next/link';
 import { useChat } from '@ai-sdk/react';
 import { getToolName, isToolUIPart, type UIMessage } from 'ai';
 import { Logo } from '@/components/ui/Logo';
 import { MAX_CHAT_TEXT_LENGTH, TOOL_LABELS } from '@/lib/chat';
+import { WORKSHOP_PHONE } from '@/lib/contact';
 
 // Tapping one of these sends it as the first message
 const SUGGESTIONS = ['Oil change this week', 'My car needs an inspection', 'Tire change on Friday'];
@@ -47,9 +47,10 @@ export function ChatBox() {
             <p className="font-semibold leading-tight">Pitstop AI</p>
             <p className="text-xs text-slate-500">Book your car service</p>
           </div>
-          <Link href="/voice" className="ml-auto text-sm text-slate-500 underline">
-            Prefer to talk? Call us
-          </Link>
+          {/* Calls are answered by the AI phone agent: same assistant, same booking rules */}
+          <a href={WORKSHOP_PHONE.href} className="ml-auto text-right text-sm text-slate-500">
+            Prefer to talk? <span className="font-medium text-slate-900 underline">{WORKSHOP_PHONE.display}</span>
+          </a>
         </div>
       </header>
 

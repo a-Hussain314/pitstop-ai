@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { isPhoneAgent, phoneToolNames, runPhoneTool } from '@/server/ai/phone';
+import { agentToolNames, isPhoneAgent, runAgentTool } from '@/server/ai/agent-tools';
 
 const agentRequestSchema = z.object({
-  name: z.enum(phoneToolNames),
+  name: z.enum(agentToolNames),
   args: z.record(z.string(), z.unknown()).default({}),
   callerPhone: z.string().trim().min(6).max(30).optional(), // caller ID from LiveKit, trusted only here
 });
@@ -17,7 +17,7 @@ export async function POST(req: Request) {
 
   try {
     const { name, args, callerPhone } = parsed.data;
-    return Response.json(await runPhoneTool(name, args, callerPhone));
+    return Response.json(await runAgentTool(name, args, callerPhone));
   } catch (err) {
     console.error('❌ agent tool failed', err);
     return Response.json({ ok: false, reason: 'server_error' }, { status: 500 });

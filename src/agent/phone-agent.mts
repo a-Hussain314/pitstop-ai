@@ -6,7 +6,7 @@
 //   Gemini Live    → the brain: understands the caller, decides which tool to call, speaks
 //   our Vercel API → /api/agent/tool (agent-only) runs the booking logic and talks to the database
 //
-// It does what VoiceCall.tsx does in the browser, but on a server, because a phone has no browser.
+// A phone has no browser, so the code that holds the call open must run on a server: this process.
 // Least privilege: this process holds only a Gemini key and the agent secret, never DATABASE_URL.
 //
 // Run locally:  npm run agent        (connects to LiveKit Cloud and waits for calls)
@@ -16,9 +16,12 @@ import { type JobContext, ServerOptions, beta, cli, defineAgent, llm, voice } fr
 import * as google from '@livekit/agents-plugin-google';
 import { bookingInstructions } from '@/server/ai/instructions';
 import { VOICE_MODEL } from '@/server/ai/model';
-import type { PhoneToolName } from '@/server/ai/phone';
+import type { AgentToolName } from '@/server/ai/agent-tools';
 import { bookingToolSchemas, callerToolSchemas } from '@/server/ai/tool-schemas';
 
+// The name the phone number's dispatch rule asks for (explicit dispatch): the agent joins ONLY
+// rooms that request it by name, not every room in the project (LiveKit's advice for phone agents).
+const AGENT_NAME = 'pitstop-booking';
 // Where our Next.js app runs: localhost while testing, the Vercel URL once the agent is deployed
 const API_URL = process.env.PITSTOP_API_URL ?? 'http://localhost:3000';
 // Proves to /api/agent/tool that the request comes from THIS agent (that route trusts caller ID)
@@ -28,7 +31,7 @@ if (!AGENT_SECRET) throw new Error('AGENT_SECRET is not set (see .env.example)')
 // Everything that needs the database goes through our own API (agent-only route).
 // It validates the arguments again and returns business errors as values
 // (slot_taken, phone_registered, invalid_input), which we hand back to Gemini unchanged.
-async function callServer(name: PhoneToolName, args: unknown, callerPhone?: string) {
+async function callServer(name: AgentToolName, args: unknown, callerPhone?: string) {
   try {
     const response = await fetch(`${API_URL}/api/agent/tool`, {
       method: 'POST',
@@ -43,7 +46,7 @@ async function callServer(name: PhoneToolName, args: unknown, callerPhone?: stri
   }
 }
 
-// The same two tools as the chat and the browser call: same names, descriptions and schemas.
+// The same two tools as the chat: same names, descriptions and schemas (tool-schemas.ts).
 // LiveKit sends the schema to Gemini; when Gemini calls the tool, execute() runs here.
 const bookingTools = [
   llm.tool({
@@ -77,6 +80,14 @@ const endCallTool = beta.createEndCallTool({
 });
 
 type KnownCaller = { known: true; name: string; car: string | null } | { known: false };
+
+// Who is calling? Asked once, before the greeting, so a known customer is greeted by name.
+// Any problem (no caller ID, server down) → treat them as a new caller; the call still works.
+async function lookupCaller(callerPhone: string | undefined): Promise<KnownCaller> {
+  if (!callerPhone) return { known: false };
+  const result = await callServer('lookupCaller', {}, callerPhone);
+  return result?.known === true ? result : { known: false };
+}
 
 // Who is calling decides the extra instructions, the greeting and the tools
 function callerSetup(callerPhone: string | undefined, caller: KnownCaller) {
@@ -128,9 +139,7 @@ export default defineAgent({
     // It can be spoofed, so bookings stay PENDING and staff still confirm by phone.
     const participant = await ctx.waitForParticipant();
     const callerPhone = participant.attributes['sip.phoneNumber'];
-    // Look the number up BEFORE greeting: a known customer is greeted by name, no waiting later
-    const caller: KnownCaller = callerPhone ? await callServer('lookupCaller', {}, callerPhone) : { known: false };
-    const setup = callerSetup(callerPhone, caller);
+    const setup = callerSetup(callerPhone, await lookupCaller(callerPhone));
 
     const session = new voice.AgentSession({
       // Gemini Live = the brain. The plugin reads GOOGLE_API_KEY from the environment.
@@ -140,16 +149,12 @@ export default defineAgent({
     await session.start({
       room: ctx.room,
       agent: new BookingAgent(
-        { instructions: [bookingInstructions('voice'), setup.extraInstructions].join('\n'), tools: setup.tools },
+        { instructions: [bookingInstructions('phone'), setup.extraInstructions].join('\n'), tools: setup.tools },
         setup.greeting,
       ),
     });
   },
 });
-
-// The name the phone number's dispatch rule asks for (explicit dispatch): the agent joins ONLY
-// rooms that request it by name, not every room in the project (LiveKit's advice for phone agents).
-export const AGENT_NAME = 'pitstop-booking';
 
 // Start the worker: register with LiveKit Cloud and wait for calls (dev / start from the command line)
 cli.runApp(new ServerOptions({ agent: fileURLToPath(import.meta.url), agentName: AGENT_NAME }));
