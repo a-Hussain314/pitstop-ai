@@ -46,44 +46,77 @@ async function callServer(name: AgentToolName, args: unknown, callerPhone?: stri
   }
 }
 
-// The same two tools as the chat: same names, descriptions and schemas (tool-schemas.ts).
-// LiveKit sends the schema to Gemini; when Gemini calls the tool, execute() runs here.
-const bookingTools = [
-  llm.tool({
+// What happened in THIS call, so code (not the model's memory) can check the booking was sent
+type CallState = { offeredTimes: boolean; requestSent: boolean; warnedBeforeHangUp: boolean };
+
+// All tools of one call. Created per call because they share that call's state and caller ID.
+function createCallTools(callerPhone: string | undefined, state: CallState) {
+  // Same names, descriptions and schemas as the chat (tool-schemas.ts).
+  // LiveKit sends the schema to Gemini; when Gemini calls the tool, execute() runs here.
+  const availableSlots = llm.tool({
     name: 'availableSlots',
     description: bookingToolSchemas.availableSlots.description,
     parameters: bookingToolSchemas.availableSlots.inputSchema,
-    execute: (args) => callServer('availableSlots', args),
-  }),
-  llm.tool({
+    execute: async (args) => {
+      const result = await callServer('availableSlots', args);
+      if (result?.freeTimes?.length) state.offeredTimes = true;
+      return result;
+    },
+  });
+
+  // Remember a successful request: the hang-up guard below checks it
+  const book = async (name: AgentToolName, args: unknown, phone?: string) => {
+    const result = await callServer(name, args, phone);
+    if (result?.ok === true) state.requestSent = true;
+    return result;
+  };
+
+  const requestAppointment = llm.tool({
     name: 'requestAppointment',
     description: bookingToolSchemas.requestAppointment.description,
     parameters: bookingToolSchemas.requestAppointment.inputSchema,
-    execute: (args) => callServer('requestAppointment', args),
-  }),
-];
-
-// Phone only, registered callers only: book for the person who is calling.
-// The model sends service/day/time; the NUMBER is added here from caller ID, never by the model.
-const callerTool = (callerPhone: string) =>
-  llm.tool({
-    name: 'requestAppointmentForCaller',
-    description: callerToolSchemas.requestAppointmentForCaller.description,
-    parameters: callerToolSchemas.requestAppointmentForCaller.inputSchema,
-    execute: (args) => callServer('requestAppointmentForCaller', args, callerPhone),
+    execute: (args) => book('requestAppointment', args),
   });
 
-// Hanging up: LiveKit's ready-made tool. It waits until the goodbye has been played,
-// then closes the session and deletes the room, which disconnects the phone caller.
-// The goodbye is spoken in the SAME turn as the tool call: LiveKit waits until that audio has
-// played, then hangs up. (Asking for the goodbye AFTER the tool did not work with Gemini 3.1:
-// the reply came back empty and the caller heard the line drop without a word.)
-const endCallTool = beta.createEndCallTool({
-  endInstructions: null, // nothing to say after hanging up
-  // Second guard for the bug above: ending the call must never replace the booking itself
-  extraDescription:
-    'Never end the call while a booking the caller agreed to has not been sent with the booking tool and confirmed by its result.',
-});
+  // Phone only, registered callers only: book for the person who is calling.
+  // The model sends service/day/time; the NUMBER is added here from caller ID, never by the model.
+  const requestAppointmentForCaller = callerPhone
+    ? llm.tool({
+        name: 'requestAppointmentForCaller',
+        description: callerToolSchemas.requestAppointmentForCaller.description,
+        parameters: callerToolSchemas.requestAppointmentForCaller.inputSchema,
+        execute: (args) => book('requestAppointmentForCaller', args, callerPhone),
+      })
+    : undefined;
+
+  // Hanging up: LiveKit's ready-made tool waits until the goodbye (spoken in the same turn) has
+  // played, then closes the session and deletes the room, which disconnects the phone caller.
+  // (Asking for the goodbye AFTER the tool failed with Gemini 3.1: empty reply, silent hang-up.)
+  const builtInEndCall = beta.createEndCallTool({ endInstructions: null }).tools[0] as llm.FunctionTool;
+
+  // Hang-up GUARD in code. Seen twice in tests: the caller confirmed, the model said "booked"
+  // and hung up without ever calling the booking tool. Instructions alone did not prevent it.
+  // So: times were offered but nothing was sent → refuse to hang up once and tell the model why.
+  // A second end_call goes through (the caller may really not want to book).
+  const endCall = llm.tool({
+    name: 'end_call',
+    description: builtInEndCall.description,
+    execute: async (args, options) => {
+      if (state.offeredTimes && !state.requestSent && !state.warnedBeforeHangUp) {
+        state.warnedBeforeHangUp = true;
+        return (
+          'NOT HUNG UP: no appointment request was sent in this call. If the caller agreed to a time, ' +
+          'call the booking tool now and tell them the result. If they really do not want to book, ' +
+          'say goodbye and call end_call again.'
+        );
+      }
+      return builtInEndCall.execute(args, options);
+    },
+  });
+
+  const tools = [availableSlots, requestAppointment, endCall];
+  return requestAppointmentForCaller ? [...tools, requestAppointmentForCaller] : tools;
+}
 
 type KnownCaller = { known: true; name: string; car: string | null } | { known: false };
 
@@ -95,7 +128,7 @@ async function lookupCaller(callerPhone: string | undefined): Promise<KnownCalle
   return result?.known === true ? result : { known: false };
 }
 
-// Who is calling decides the extra instructions, the greeting and the tools
+// Who is calling decides the extra instructions and the greeting
 function callerSetup(callerPhone: string | undefined, caller: KnownCaller) {
   if (callerPhone && caller.known) {
     const firstName = caller.name.split(' ')[0];
@@ -111,7 +144,6 @@ function callerSetup(callerPhone: string | undefined, caller: KnownCaller) {
         "Only if they want to book for a different person, collect that person's details and use requestAppointment.",
       ].join('\n'),
       greeting: `In German: greet ${firstName} by name, say that this number is registered under the name ${caller.name}, and ask what you can book for them.`,
-      tools: [...bookingTools, callerTool(callerPhone), endCallTool],
     };
   }
   return {
@@ -122,7 +154,6 @@ function callerSetup(callerPhone: string | undefined, caller: KnownCaller) {
     // German for Vienna + one English sentence, so non-German speakers know they can switch
     greeting:
       'In German: welcome the caller to Pitstop. Then say in one short English sentence that they can also speak English or their own language. Then ask, in German, how you can help.',
-    tools: [...bookingTools, endCallTool],
   };
 }
 
@@ -150,7 +181,11 @@ export default defineAgent({
     // It can be spoofed, so bookings stay PENDING and staff still confirm by phone.
     const participant = await ctx.waitForParticipant();
     const callerPhone = participant.attributes['sip.phoneNumber'];
-    const setup = callerSetup(callerPhone, await lookupCaller(callerPhone));
+    const caller = await lookupCaller(callerPhone);
+    const setup = callerSetup(callerPhone, caller);
+    const state: CallState = { offeredTimes: false, requestSent: false, warnedBeforeHangUp: false };
+    // Only a registered caller gets requestAppointmentForCaller (it books on THEIR record)
+    const tools = createCallTools(caller.known ? callerPhone : undefined, state);
 
     const session = new voice.AgentSession({
       // Gemini Live = the brain. The plugin reads GOOGLE_API_KEY from the environment.
@@ -173,7 +208,7 @@ export default defineAgent({
     await session.start({
       room: ctx.room,
       agent: new BookingAgent(
-        { instructions: [bookingInstructions('phone'), setup.extraInstructions].join('\n'), tools: setup.tools },
+        { instructions: [bookingInstructions('phone'), setup.extraInstructions].join('\n'), tools },
         setup.greeting,
       ),
     });

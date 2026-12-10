@@ -23,6 +23,8 @@ const CHANNEL_RULES = {
     // Vienna: German first, but many callers speak Turkish, Serbian, Arabic, English…
     // A language menu adds friction, so: start in German and follow the caller.
     'The call starts in German. As soon as the caller speaks another language, or asks for one, switch to it at once and keep it for the rest of the call. Never ask which language they prefer.',
+    // Seen in tests: one badly transcribed phrase ("una bomba") made it jump from Arabic to English
+    'Do not switch language because of one unclear word or phrase: switch only when the caller clearly speaks or asks for another language.',
     'Offer at most three times at once, e.g. "I have ten, twelve or two o\'clock."',
     // Gemini Live waits silently while a tool runs: say something first so the caller doesn't hear dead air
     'Before you call a tool, say a short sentence like "One moment, I\'ll check."',
