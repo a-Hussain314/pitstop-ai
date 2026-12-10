@@ -1,0 +1,10 @@
+# Keep the agent image small and free of secrets
+node_modules
+.next
+.git
+.env
+.env.*
+agent.log
+drizzle
+public
+*.tsbuildinfo

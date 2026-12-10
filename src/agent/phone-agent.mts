@@ -46,8 +46,8 @@ async function callServer(name: AgentToolName, args: unknown, callerPhone?: stri
   }
 }
 
-// The voice model can be switched without a code change, e.g. PHONE_VOICE_MODEL=gemini-3.8-live
-// (GA, Sep 2026) to compare it with the default gemini-3.1-flash-live-preview.
+// The voice model can be switched without a code change (PHONE_VOICE_MODEL), e.g. to compare
+// gemini-3.8-live (the default, see model.ts) with gemini-3.1-flash-live-preview.
 const PHONE_MODEL = process.env.PHONE_VOICE_MODEL ?? VOICE_MODEL;
 type RealtimeOptions = NonNullable<ConstructorParameters<typeof google.realtime.RealtimeModel>[0]>;
 // Newer Live models call tools NON_BLOCKING by default (they keep talking while a tool runs).
