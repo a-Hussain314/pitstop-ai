@@ -97,5 +97,9 @@ export default defineAgent({
   },
 });
 
+// The name the phone number's dispatch rule asks for (explicit dispatch): the agent joins ONLY
+// rooms that request it by name, not every room in the project (LiveKit's advice for phone agents).
+export const AGENT_NAME = 'pitstop-booking';
+
 // Start the worker: register with LiveKit Cloud and wait for calls (dev / start from the command line)
-cli.runApp(new ServerOptions({ agent: fileURLToPath(import.meta.url) }));
+cli.runApp(new ServerOptions({ agent: fileURLToPath(import.meta.url), agentName: AGENT_NAME }));
