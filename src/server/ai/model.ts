@@ -9,5 +9,5 @@ export const chatModel = google('gemini-3.5-flash-lite');
 // Phone calls (speech-to-speech), used by the LiveKit phone agent (src/agent/phone-agent.mts).
 // Kept here, in an import-light file, so the agent can read it without pulling in database code.
 // gemini-3.8-live (GA, Sep 2026): in our phone tests clearly steadier than 3.1-flash-live-preview
-// (followed the call flow, called the tools reliably, better voice). Override: PHONE_VOICE_MODEL.
-export const VOICE_MODEL = 'gemini-3.8-live';
+// (followed the call flow, called the tools reliably, better voice). Override: PHONE_MODEL.
+export const DEFAULT_PHONE_MODEL = 'gemini-3.8-live';

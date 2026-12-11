@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { type JobContext, ServerOptions, beta, cli, defineAgent, llm, voice } from '@livekit/agents';
 import * as google from '@livekit/agents-plugin-google';
 import { bookingInstructions } from '@/server/ai/instructions';
-import { VOICE_MODEL } from '@/server/ai/model';
+import { DEFAULT_PHONE_MODEL } from '@/server/ai/model';
 import type { AgentToolName } from '@/server/ai/agent-tools';
 import { bookingToolSchemas, callerToolSchemas } from '@/server/ai/tool-schemas';
 
@@ -46,9 +46,9 @@ async function callAgentApi(name: AgentToolName, args: unknown, callerPhone?: st
   }
 }
 
-// The voice model can be switched without a code change (PHONE_VOICE_MODEL), e.g. to compare
+// The phone model can be switched without a code change (PHONE_MODEL in .env), e.g. to compare
 // gemini-3.8-live (the default, see model.ts) with gemini-3.1-flash-live-preview.
-const PHONE_MODEL = process.env.PHONE_VOICE_MODEL ?? VOICE_MODEL;
+const PHONE_MODEL = process.env.PHONE_MODEL ?? DEFAULT_PHONE_MODEL;
 type RealtimeOptions = NonNullable<ConstructorParameters<typeof google.realtime.RealtimeModel>[0]>;
 // Newer Live models call tools NON_BLOCKING by default (they keep talking while a tool runs).
 // We keep BLOCKING: the model must not talk about free times or a booking before it has the result.
