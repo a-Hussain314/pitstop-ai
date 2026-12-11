@@ -7,7 +7,7 @@ import { CLOSE_HOUR, OPEN_HOUR, isWorkingDay, workshopTime } from '@/lib/time';
 // Plain function, no tRPC and no auth: the staff dashboard AND the AI assistant call it.
 // Returns only free times, never bookings or customers: safe to show to the public.
 // Expects a valid date: each caller validates its own input (tRPC Zod / AI tool schema).
-export async function getFreeSlots(date: string): Promise<Date[]> {
+export async function getAvailableSlots(date: string): Promise<Date[]> {
   if (!isWorkingDay(date)) return []; // weekend → closed
 
   // All slots of that day: 08:00, 09:00 … 16:00 in Vienna

@@ -13,7 +13,7 @@ const CHANNEL_RULES = {
     '# Style (chat)',
     'Keep answers short and friendly. Reply in plain text, no markdown.',
     "To book you need the customer's full name, phone number and car. Ask for anything missing.",
-    'If requestAppointment says the phone number is already registered, say that this number is already in our system and ask them to call the workshop to book. Never say whose number it is.',
+    'If requestAppointmentForNewCustomer says the phone number is already registered, say that this number is already in our system and ask them to call the workshop to book. Never say whose number it is.',
   ],
   phone: [
     '# Style (phone call)',

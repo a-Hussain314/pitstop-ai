@@ -1,7 +1,7 @@
 import { convertToModelMessages, createUIMessageStreamResponse, isStepCount, streamText, toUIMessageStream } from 'ai';
 import { chatModel } from '@/server/ai/model';
 import { bookingInstructions } from '@/server/ai/instructions';
-import { bookingTools } from '@/server/ai/tools';
+import { chatTools } from '@/server/ai/tools';
 import { parseChatRequest } from '@/server/ai/chat-request';
 
 // Vercel stops the function after 30 seconds (must stay above the 25 s model timeout below)
@@ -22,7 +22,7 @@ export async function POST(req: Request) {
     model: chatModel,
     instructions: bookingInstructions('chat'), // fixed on the server: the browser can never change them
     messages: await convertToModelMessages(messages), // UI format (ids, parts) → model format
-    tools: bookingTools, // what the model may ask us to run
+    tools: chatTools, // what the model may ask us to run
     stopWhen: isStepCount(MAX_STEPS),
     // On the LAST step, forbid tools: the model must write an answer. Without this, a model that keeps
     // calling tools hits the limit and the customer gets an empty reply (seen in testing).

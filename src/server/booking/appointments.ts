@@ -9,7 +9,7 @@ type NewAppointment = {
   notes?: string;
 } & ({ status: 'confirmed'; source: 'staff' } | { status: 'pending'; source: 'ai' });
 
-// The ONE way to add an appointment (staff `book` and AI `requestAppointment`).
+// The ONE way to add an appointment (staff `book` and AI `requestAppointmentForNewCustomer`).
 // Throws a unique violation (UNIQUE_ACTIVE_SLOT) if the hour is already taken: each caller handles it.
 // No realtime notify here: inside a transaction we must only notify AFTER the commit.
 export async function insertAppointment(executor: DbExecutor, appointment: NewAppointment) {

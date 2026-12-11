@@ -33,12 +33,12 @@ export function useRealtimeAppointments({
     trpc.appointment.onChange.subscriptionOptions(undefined, {
       // Every time the line opens: on page load AND after every reconnect (every 4.5 min, or when the
       // network comes back). A signal may have been missed in the gap → refresh the free slots.
-      onStarted: refresh.freeSlots,
+      onStarted: refresh.availableSlots,
 
       onData: (change) => {
         if (change.byTab === TAB_ID) return; // my own action: this tab already refreshed itself
 
-        refresh.freeSlots();
+        refresh.availableSlots();
         setArrivalTimes((times) => [...times, Date.now()]);
 
         if (change.type === 'created' && change.source === 'ai') {

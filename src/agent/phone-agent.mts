@@ -31,7 +31,7 @@ if (!AGENT_SECRET) throw new Error('AGENT_SECRET is not set (see .env.example)')
 // Everything that needs the database goes through our own API (agent-only route).
 // It validates the arguments again and returns business errors as values
 // (slot_taken, phone_registered, invalid_input), which we hand back to Gemini unchanged.
-async function callServer(name: AgentToolName, args: unknown, callerPhone?: string) {
+async function callAgentApi(name: AgentToolName, args: unknown, callerPhone?: string) {
   try {
     const response = await fetch(`${API_URL}/api/agent/tool`, {
       method: 'POST',
@@ -69,34 +69,34 @@ function createCallTools(callerPhone: string | undefined, state: CallState) {
     description: bookingToolSchemas.availableSlots.description,
     parameters: bookingToolSchemas.availableSlots.inputSchema,
     execute: async (args) => {
-      const result = await callServer('availableSlots', args);
+      const result = await callAgentApi('availableSlots', args);
       if (result?.freeTimes?.length) state.offeredTimes = true;
       return result;
     },
   });
 
   // Remember a successful request: the hang-up guard below checks it
-  const book = async (name: AgentToolName, args: unknown, phone?: string) => {
-    const result = await callServer(name, args, phone);
+  const sendRequest = async (name: AgentToolName, args: unknown, phone?: string) => {
+    const result = await callAgentApi(name, args, phone);
     if (result?.ok === true) state.requestSent = true;
     return result;
   };
 
-  const requestAppointment = llm.tool({
-    name: 'requestAppointment',
-    description: bookingToolSchemas.requestAppointment.description,
-    parameters: bookingToolSchemas.requestAppointment.inputSchema,
-    execute: (args) => book('requestAppointment', args),
+  const requestAppointmentForNewCustomer = llm.tool({
+    name: 'requestAppointmentForNewCustomer',
+    description: bookingToolSchemas.requestAppointmentForNewCustomer.description,
+    parameters: bookingToolSchemas.requestAppointmentForNewCustomer.inputSchema,
+    execute: (args) => sendRequest('requestAppointmentForNewCustomer', args),
   });
 
   // Phone only, registered callers only: book for the person who is calling.
   // The model sends service/day/time; the NUMBER is added here from caller ID, never by the model.
-  const requestAppointmentForCaller = callerPhone
+  const requestAppointmentForRegisteredCaller = callerPhone
     ? llm.tool({
-        name: 'requestAppointmentForCaller',
-        description: callerToolSchemas.requestAppointmentForCaller.description,
-        parameters: callerToolSchemas.requestAppointmentForCaller.inputSchema,
-        execute: (args) => book('requestAppointmentForCaller', args, callerPhone),
+        name: 'requestAppointmentForRegisteredCaller',
+        description: callerToolSchemas.requestAppointmentForRegisteredCaller.description,
+        parameters: callerToolSchemas.requestAppointmentForRegisteredCaller.inputSchema,
+        execute: (args) => sendRequest('requestAppointmentForRegisteredCaller', args, callerPhone),
       })
     : undefined;
 
@@ -125,8 +125,8 @@ function createCallTools(callerPhone: string | undefined, state: CallState) {
     },
   });
 
-  const tools = [availableSlots, requestAppointment, endCall];
-  return requestAppointmentForCaller ? [...tools, requestAppointmentForCaller] : tools;
+  const tools = [availableSlots, requestAppointmentForNewCustomer, endCall];
+  return requestAppointmentForRegisteredCaller ? [...tools, requestAppointmentForRegisteredCaller] : tools;
 }
 
 type KnownCaller = { known: true; name: string; car: string | null } | { known: false };
@@ -135,7 +135,7 @@ type KnownCaller = { known: true; name: string; car: string | null } | { known: 
 // Any problem (no caller ID, server down) → treat them as a new caller; the call still works.
 async function lookupCaller(callerPhone: string | undefined): Promise<KnownCaller> {
   if (!callerPhone) return { known: false };
-  const result = await callServer('lookupCaller', {}, callerPhone);
+  const result = await callAgentApi('lookupCaller', {}, callerPhone);
   return result?.known === true ? result : { known: false };
 }
 
@@ -151,8 +151,8 @@ function callerSetup(callerPhone: string | undefined, caller: KnownCaller) {
         caller.car
           ? `In step 3 only ask once if the booking is for the ${caller.car}; if it is another car, ask which one and put it in the notes.`
           : 'In step 3 only ask for the car make and model, and put it in the notes.',
-        'Book for them with requestAppointmentForCaller. In step 4 read back service, weekday, date, time and car only.',
-        "Only if they want to book for a different person, collect that person's details and use requestAppointment.",
+        'Book for them with requestAppointmentForRegisteredCaller. In step 4 read back service, weekday, date, time and car only.',
+        "Only if they want to book for a different person, collect that person's details and use requestAppointmentForNewCustomer.",
       ].join('\n'),
       greeting: `In German: greet ${firstName} by name, say that this number is registered under the name ${caller.name}, and ask what you can book for them.`,
     };
@@ -195,7 +195,7 @@ export default defineAgent({
     const caller = await lookupCaller(callerPhone);
     const setup = callerSetup(callerPhone, caller);
     const state: CallState = { offeredTimes: false, requestSent: false, warnedBeforeHangUp: false };
-    // Only a registered caller gets requestAppointmentForCaller (it books on THEIR record)
+    // Only a registered caller gets requestAppointmentForRegisteredCaller (it books on THEIR record)
     const tools = createCallTools(caller.known ? callerPhone : undefined, state);
 
     const session = new voice.AgentSession({

@@ -4,7 +4,7 @@ import postgres from 'postgres';
 // Realtime = small signals that say "appointments changed", so open dashboards can update.
 //
 //   write (book / approve / ...) → notifyAppointmentsChanged() → Postgres NOTIFY
-//   Postgres → every server that called startListening() → realtime.events → appointmentChanges() → open tabs
+//   Postgres → every server that called startListeningForChanges() → realtime.events → appointmentChanges() → open tabs
 
 // ---- 1) The signal ----
 
@@ -73,7 +73,7 @@ export async function notifyAppointmentsChanged(
 
 // The first call opens the LISTEN; later calls get the same promise back.
 // postgres.js keeps the LISTEN on its own connection and reconnects by itself if it drops.
-export function startListening() {
+export function startListeningForChanges() {
   if (realtime.listening == null) {
     realtime.listening = realtime.sql
       .listen(APPOINTMENTS_CHANNEL, (payload) => {
@@ -109,7 +109,7 @@ export function startListening() {
  *   - When the tab disconnects, tRPC fires `signal` → `on` ends the loop AND removes its listener.
  */
 export async function* appointmentChanges(signal?: AbortSignal): AsyncGenerator<AppointmentChange> {
-  await startListening(); // make sure this server instance hears Postgres
+  await startListeningForChanges(); // make sure this server instance hears Postgres
 
   const changes = on(realtime.events, 'change', { signal }); // the endless list of events
 

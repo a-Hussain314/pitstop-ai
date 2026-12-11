@@ -6,7 +6,7 @@ import { useTRPC } from '@/trpc/client';
 // The ONE place that knows which appointment queries to reload, and when.
 //   refresh.everything() → after THIS tab changed an appointment (table, tab counts, free slots)
 //   refresh.table()      → the "↻ Refresh" button: rows + tab counts (they come in one response)
-//   refresh.freeSlots()  → realtime: free slots in an open booking/edit dialog (never moves table rows)
+//   refresh.availableSlots()  → realtime: free slots in an open booking/edit dialog (never moves table rows)
 export function useAppointmentRefresh() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
@@ -15,6 +15,6 @@ export function useAppointmentRefresh() {
   return {
     everything: () => queryClient.invalidateQueries({ queryKey: trpc.appointment.pathKey() }),
     table: () => queryClient.invalidateQueries({ queryKey: trpc.appointment.list.pathKey() }),
-    freeSlots: () => queryClient.invalidateQueries({ queryKey: trpc.appointment.availableSlots.pathKey() }),
+    availableSlots: () => queryClient.invalidateQueries({ queryKey: trpc.appointment.availableSlots.pathKey() }),
   };
 }

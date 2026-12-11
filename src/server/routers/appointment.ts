@@ -8,7 +8,7 @@ import { looksLikePhone, normalizePhone } from '@/lib/phone';
 import { SORT_COLUMNS, SORT_DIRECTIONS, type SortColumn } from '@/lib/sort';
 import { appointmentChanges, notifyAppointmentsChanged } from '../realtime';
 import { isUniqueViolation } from '../db-errors';
-import { getFreeSlots } from '../booking/slots';
+import { getAvailableSlots } from '../booking/slots';
 import { bookingProblem } from '../booking/rules';
 import { insertAppointment } from '../booking/appointments';
 
@@ -115,10 +115,10 @@ export const appointmentRouter = createTRPCRouter({
     }),
 
   // READ: free slots of one day, for the staff booking dialog.
-  // The logic lives in getFreeSlots (shared with the AI assistant); this procedure only guards the door.
+  // The logic lives in getAvailableSlots (shared with the AI assistant); this procedure only guards the door.
   availableSlots: protectedProcedure
     .input(z.object({ date: z.iso.date() })) // "YYYY-MM-DD" AND a real day (2026-02-31 is rejected)
-    .query(({ input }) => getFreeSlots(input.date)),
+    .query(({ input }) => getAvailableSlots(input.date)),
 
   // WRITE: staff books while on the phone with the customer → always 'staff' + 'confirmed'.
   // `source` is NOT an input: a browser must never be able to fake an "AI" booking.

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { safeValidateUIMessages, type UIMessage } from 'ai';
 import { MAX_CHAT_MESSAGES, MAX_CHAT_TEXT_LENGTH } from '@/lib/chat';
-import { bookingTools } from './tools';
+import { chatTools } from './tools';
 
 // The chat endpoint is PUBLIC (customers, no login), so anyone can call it with curl.
 // Step 1 (this Zod schema): only what matters for safety and cost.
@@ -24,6 +24,6 @@ export async function parseChatRequest(req: Request): Promise<UIMessage[] | null
   const parsed = chatRequestSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return null;
 
-  const validated = await safeValidateUIMessages({ messages: parsed.data.messages, tools: bookingTools });
+  const validated = await safeValidateUIMessages({ messages: parsed.data.messages, tools: chatTools });
   return validated.success ? validated.data : null;
 }

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { safeEqual } from '@/server/session';
 import { findCustomerByPhone } from '@/server/booking/customers';
-import { requestAppointmentForCaller } from '@/server/booking/request-appointment';
+import { requestAppointmentForRegisteredCaller } from '@/server/booking/request-appointment';
 import { callerToolSchemas } from './tool-schemas';
 import { bookingToolDefinitions } from './tools';
 
@@ -12,8 +12,8 @@ import { bookingToolDefinitions } from './tools';
 export const agentToolNames = [
   'lookupCaller',
   'availableSlots',
-  'requestAppointment',
-  'requestAppointmentForCaller',
+  'requestAppointmentForNewCustomer',
+  'requestAppointmentForRegisteredCaller',
 ] as const;
 export type AgentToolName = (typeof agentToolNames)[number];
 
@@ -39,16 +39,18 @@ export async function runAgentTool(name: AgentToolName, args: unknown, callerPho
       const input = bookingToolDefinitions.availableSlots.inputSchema.safeParse(args);
       return input.success ? bookingToolDefinitions.availableSlots.run(input.data) : invalidInput(input.error);
     }
-    case 'requestAppointment': {
-      const input = bookingToolDefinitions.requestAppointment.inputSchema.safeParse(args);
-      return input.success ? bookingToolDefinitions.requestAppointment.run(input.data) : invalidInput(input.error);
+    case 'requestAppointmentForNewCustomer': {
+      const input = bookingToolDefinitions.requestAppointmentForNewCustomer.inputSchema.safeParse(args);
+      return input.success
+        ? bookingToolDefinitions.requestAppointmentForNewCustomer.run(input.data)
+        : invalidInput(input.error);
     }
 
     // Book for the caller: the number comes from caller ID (callerPhone), never from the model
-    case 'requestAppointmentForCaller': {
+    case 'requestAppointmentForRegisteredCaller': {
       if (!callerPhone) return { ok: false, reason: 'unknown_caller' };
-      const input = callerToolSchemas.requestAppointmentForCaller.inputSchema.safeParse(args);
-      return input.success ? requestAppointmentForCaller(callerPhone, input.data) : invalidInput(input.error);
+      const input = callerToolSchemas.requestAppointmentForRegisteredCaller.inputSchema.safeParse(args);
+      return input.success ? requestAppointmentForRegisteredCaller(callerPhone, input.data) : invalidInput(input.error);
     }
   }
 }

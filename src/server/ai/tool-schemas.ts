@@ -17,7 +17,7 @@ export const availableSlotsInput = z.object({
 });
 
 // What is booked: the same fields for a new customer and for a known phone caller
-const slotFields = {
+const appointmentFields = {
   service: z.enum(serviceEnum.enumValues),
   date: z.iso.date().describe('YYYY-MM-DD'),
   time: z
@@ -29,16 +29,16 @@ const slotFields = {
     .describe("The problem in the customer's words, in Latin letters, if they described one"),
 };
 
-export const requestAppointmentInput = z.object({
+export const requestAppointmentForNewCustomerInput = z.object({
   name: latinText(z.string().trim().min(2).max(100)).describe("The customer's full name, in Latin letters"),
   phone: z.string().trim().min(6).max(30).describe("The customer's phone number, as they said or wrote it"),
   car: latinText(z.string().trim().min(2).max(100)).describe('Make and model, e.g. VW Golf'),
-  ...slotFields,
+  ...appointmentFields,
 });
 
 // Phone only: no name and no phone number in the input, so the model can't book for anyone
 // but the person who is calling (the server takes the number from caller ID).
-export const requestAppointmentForCallerInput = z.object(slotFields);
+export const requestAppointmentForRegisteredCallerInput = z.object(appointmentFields);
 
 export const bookingToolSchemas = {
   availableSlots: {
@@ -46,11 +46,12 @@ export const bookingToolSchemas = {
       'Get the free 1-hour appointment slots of the workshop on one day. Call it before suggesting any time.',
     inputSchema: availableSlotsInput,
   },
-  requestAppointment: {
+  requestAppointmentForNewCustomer: {
     description:
-      'Send an appointment request for the customer. It is created as PENDING and a colleague confirms it. ' +
+      'Register a NEW customer (name, phone number, car) and send an appointment request for them. ' +
+      'It is created as PENDING and a colleague confirms it. ' +
       'Only call it after the customer chose a free time from availableSlots and gave name, phone number and car.',
-    inputSchema: requestAppointmentInput,
+    inputSchema: requestAppointmentForNewCustomerInput,
   },
 };
 
@@ -58,10 +59,10 @@ export type BookingToolName = keyof typeof bookingToolSchemas;
 
 // Only offered on phone calls from a registered number (src/agent/phone-agent.mts)
 export const callerToolSchemas = {
-  requestAppointmentForCaller: {
+  requestAppointmentForRegisteredCaller: {
     description:
       'Send an appointment request for the registered customer who is calling (their number is known from caller ID). ' +
       'It is created as PENDING and a colleague confirms it. Only call it after the caller chose a free time from availableSlots.',
-    inputSchema: requestAppointmentForCallerInput,
+    inputSchema: requestAppointmentForRegisteredCallerInput,
   },
 };
