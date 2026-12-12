@@ -26,7 +26,8 @@ still going. A person always confirms: the AI only requests.
    as soon as you speak it.
 3. **Watch the dashboard:** the request pops up as _pending_ with a "Review" toast. Approve it.
 
-The number is a free US number from LiveKit, so calling from Europe is an international call.
+The number is a free US number from LiveKit, so calling from Europe is an international call. The dashboard
+is a shared demo account, so the data is reset from time to time.
 
 ## A real call
 
@@ -48,11 +49,11 @@ Caller  BMW X5
 Agent   Thank you. Shall I use the number you are calling from?
 Caller  Yes.
 Agent   To confirm, an oil change on Tuesday, December fifteenth, at three o'clock for Ahmed Hussein in a
-        BMW X5, using the number plus four three six eight •••. Is that correct?
+        BMW X5, using the number plus four three •••. Is that correct?
 Caller  Yes.
 Agent   One moment.
           🔧 requestAppointmentForNewCustomer({ service: "oil_change", date: "2026-12-15", time: "15:00",
-                                                name: "Ahmed Hussein", car: "BMW X5", phone: "+43681•••••••" })
+                                                name: "Ahmed Hussein", car: "BMW X5", phone: "+43 •••" })
              → { ok: true, weekday: "Tuesday", status: "pending" }      ← the dashboard shows it now
 Agent   Your request has been sent, and a colleague will call you to confirm the appointment.
         Is there anything else I can help you with?
@@ -61,9 +62,13 @@ Agent   Thank you for calling Pitstop, and have a nice day. Goodbye.
           🔧 end_call → hangs up after the goodbye has played
 ```
 
-Worth noticing: German first with one English sentence, then it follows the caller; one question per turn;
-at most three times offered; the caller ID offered instead of dictating a number; a full read-back before
-anything is written; and the weekday in the reply comes from the server, not from the model's own math.
+Worth noticing:
+
+- German first with one English sentence, then it follows the caller's language.
+- One question per turn, and at most three times offered at once.
+- The caller ID is offered instead of dictating a number digit by digit.
+- A full read-back before anything is written.
+- The weekday comes from the server's result, not from the model's own date math.
 
 ## How it works
 
@@ -101,6 +106,8 @@ flowchart LR
   that touches data goes through one API route on Vercel.
 
 ### One phone call, step by step
+
+This one shows a registered customer: they are recognised by caller ID, so the agent skips name and number.
 
 ```mermaid
 sequenceDiagram
@@ -162,7 +169,8 @@ const endCall = llm.tool({
 The agent can ask for four things (look up the caller, free slots, two kinds of booking request) through one
 route protected by a shared secret and a constant-time compare. Registered customers are identified by caller
 ID, and the tool that books for them has no name or phone field: the number is added by code, so the model
-can't book for someone else. A leaked secret can at worst create pending requests that staff reject.
+can't book for someone else. A leaked secret would allow looking up a customer's name by number and creating
+pending requests, but never confirming, changing or deleting anything.
 
 **3. Double bookings are stopped by the database.**
 Two people can see the same free hour at the same moment. Instead of check-then-insert, a partial unique index
@@ -184,14 +192,14 @@ truth.
 
 ## Code tour in 60 seconds
 
-| File                                                                                     | Why look at it                                                                       |
-| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| [`src/agent/phone-agent.mts`](src/agent/phone-agent.mts)                                 | The whole phone call in numbered steps, the tools and the hang-up guard              |
-| [`src/app/api/agent/tool/route.ts`](src/app/api/agent/tool/route.ts)                     | The agent's only door: shared secret, envelope check, errors the model can read      |
-| [`src/server/ai/tool-schemas.ts`](src/server/ai/tool-schemas.ts)                         | What the model reads about each tool, shared by chat and phone, no database code     |
-| [`src/server/booking/request-appointment.ts`](src/server/booking/request-appointment.ts) | The AI's two booking paths: always pending, transaction, notify after commit         |
-| [`src/server/ai/instructions.ts`](src/server/ai/instructions.ts)                         | The prompt in sections; every rule is commented with the test that made it necessary |
-| [`src/db/schema.ts`](src/db/schema.ts)                                                   | The partial unique index that stops double bookings                                  |
+| File                                                                                     | Why look at it                                                                                      |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| [`src/agent/phone-agent.mts`](src/agent/phone-agent.mts)                                 | The whole phone call in numbered steps, the tools and the hang-up guard                             |
+| [`src/app/api/agent/tool/route.ts`](src/app/api/agent/tool/route.ts)                     | The agent's only door: shared secret, envelope check, errors the model can read                     |
+| [`src/server/ai/tool-schemas.ts`](src/server/ai/tool-schemas.ts)                         | What the model reads about each tool, shared by chat and phone, no database code                    |
+| [`src/server/booking/request-appointment.ts`](src/server/booking/request-appointment.ts) | The AI's two booking paths: always pending, one transaction for a new customer, notify after commit |
+| [`src/server/ai/instructions.ts`](src/server/ai/instructions.ts)                         | The prompt in sections; every rule is commented with the test that made it necessary                |
+| [`src/db/schema.ts`](src/db/schema.ts)                                                   | The partial unique index that stops double bookings                                                 |
 
 ## Also in the project
 
@@ -277,7 +285,7 @@ Deploying the agent: `lk agent deploy` (builds the `Dockerfile` on LiveKit Cloud
 - Rate limiting on the public chat endpoint, on top of the current request limits.
 - Store chat conversations on the server, so the history can't be forged and staff can read it.
 - Fallback model when Gemini is busy.
-- Phone: save the call transcript with the request; an Austrian number instead of the free US one; caller
+- Phone: save the call transcript with the request (today it is only in the logs); an Austrian number instead of the free US one; caller
   consent for session recordings (GDPR); compare a cascaded speech-to-text → LLM → text-to-speech pipeline for
   Austrian dialects; evals on recorded calls.
 - More channels and systems: email, and a sync with the workshop's DMS/CRM.
