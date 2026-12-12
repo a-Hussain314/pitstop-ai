@@ -212,7 +212,18 @@ export default defineAgent({
       });
     });
 
-    // 5. Start: connect the caller's audio to Gemini with our instructions and tools
+    // 5. Transcript in the logs (`lk agent logs`): what each side said and which tools ran.
+    //    A first step towards saving the transcript with the booking request (README: next steps).
+    session.on(voice.AgentSessionEventTypes.ConversationItemAdded, ({ item }) => {
+      if (item.type === 'message' && item.textContent) console.log(`💬 ${item.role}: ${item.textContent}`);
+    });
+    session.on(voice.AgentSessionEventTypes.FunctionToolsExecuted, ({ functionCalls, functionCallOutputs }) => {
+      functionCalls.forEach((call, i) => {
+        console.log(`🔧 ${call.name}(${call.args}) → ${functionCallOutputs[i]?.output ?? ''}`);
+      });
+    });
+
+    // 6. Start: connect the caller's audio to Gemini with our instructions and tools
     await session.start({
       room: ctx.room,
       agent: new voice.Agent({
@@ -221,7 +232,7 @@ export default defineAgent({
       }),
     });
 
-    // 6. On the phone the agent speaks first (otherwise Gemini waits for the caller to say something)
+    // 7. On the phone the agent speaks first (otherwise Gemini waits for the caller to say something)
     session.generateReply({ instructions: setup.greeting });
   },
 });
