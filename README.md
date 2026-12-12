@@ -4,10 +4,20 @@
 the AI finds a free slot and sends a booking request, and the staff dashboard shows it live, while the call is
 still going. A person always confirms: the AI only requests.
 
-> **Live:** [pitstop-ai-mauve.vercel.app](https://pitstop-ai-mauve.vercel.app) · Next.js, tRPC, TanStack Query,
-> Drizzle, Postgres, Vercel AI SDK, LiveKit Agents, Gemini Live
+[![Live demo](https://img.shields.io/badge/live_demo-pitstop--ai-0F6E56)](https://pitstop-ai-mauve.vercel.app)
+![Next.js](https://img.shields.io/badge/Next.js-000000?logo=nextdotjs&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+![tRPC](https://img.shields.io/badge/tRPC-2596BE?logo=trpc&logoColor=white)
+![Postgres](https://img.shields.io/badge/Postgres-4169E1?logo=postgresql&logoColor=white)
+![LiveKit](https://img.shields.io/badge/LiveKit_Agents-534AB7)
+![Gemini](https://img.shields.io/badge/Gemini_Live-8E75B2?logo=googlegemini&logoColor=white)
+
+![The staff dashboard while a customer is still on the phone: a new booking request from the AI arrives live](docs/dashboard-toast.png)
 
 ## Try it in a minute
+
+> [!TIP]
+> Keep the dashboard open while you call: the request shows up before you hang up.
 
 1. **Open the staff dashboard:** [/dashboard](https://pitstop-ai-mauve.vercel.app/dashboard)
    (user `pitstop`, password `pitstop2026`) and keep it open.
@@ -17,6 +27,43 @@ still going. A person always confirms: the AI only requests.
 3. **Watch the dashboard:** the request pops up as _pending_ with a "Review" toast. Approve it.
 
 The number is a free US number from LiveKit, so calling from Europe is an international call.
+
+## A real call
+
+Copied from the deployed agent's logs (`lk agent logs`), 12 Dec 2026. Only the phone number is masked. From
+greeting to hang-up: about 85 seconds.
+
+```text
+Agent   Willkommen bei Pitstop. You are welcome to speak English or your own language. Wie kann ich Ihnen helfen?
+Caller  I want to make an appointment. For oil change on next Tuesday.
+Agent   One moment, I will check the available times.
+          🔧 availableSlots({ date: "2026-12-15" })
+             → Tuesday, open, free: 08:00 09:00 11:00 12:00 15:00 16:00
+Agent   For Tuesday, December fifteenth, I have eight o'clock, eleven o'clock, or three o'clock available.
+Caller  3:00 would be nice.
+Agent   Perfect. May I please have your full name?
+Caller  My name is Ahmed Hussein.
+Agent   Thank you. What is the make and model of your car?
+Caller  BMW X5
+Agent   Thank you. Shall I use the number you are calling from?
+Caller  Yes.
+Agent   To confirm, an oil change on Tuesday, December fifteenth, at three o'clock for Ahmed Hussein in a
+        BMW X5, using the number plus four three six eight •••. Is that correct?
+Caller  Yes.
+Agent   One moment.
+          🔧 requestAppointmentForNewCustomer({ service: "oil_change", date: "2026-12-15", time: "15:00",
+                                                name: "Ahmed Hussein", car: "BMW X5", phone: "+43681•••••••" })
+             → { ok: true, weekday: "Tuesday", status: "pending" }      ← the dashboard shows it now
+Agent   Your request has been sent, and a colleague will call you to confirm the appointment.
+        Is there anything else I can help you with?
+Caller  Thank you.
+Agent   Thank you for calling Pitstop, and have a nice day. Goodbye.
+          🔧 end_call → hangs up after the goodbye has played
+```
+
+Worth noticing: German first with one English sentence, then it follows the caller; one question per turn;
+at most three times offered; the caller ID offered instead of dictating a number; a full read-back before
+anything is written; and the weekday in the reply comes from the server, not from the model's own math.
 
 ## How it works
 
@@ -37,6 +84,13 @@ flowchart LR
   booking --> db[("Postgres on Neon")]
   db -.->|NOTIFY| trpc
   trpc <--> staff(["Staff dashboard"])
+
+  classDef livekitSide fill:#EEEDFE,stroke:#534AB7,color:#26215C
+  classDef vercelSide fill:#E1F5EE,stroke:#0F6E56,color:#04342C
+  classDef outside fill:#F1EFE8,stroke:#888780,color:#2C2C2A
+  class livekit,agent livekitSide
+  class chat,door,trpc,booking vercelSide
+  class caller,visitor,gemini,db,staff outside
 ```
 
 - **Gemini is the brain, our code is the authority.** The model only asks for tools; every tool runs on our
@@ -84,6 +138,26 @@ real damage if broken are enforced in code, not only in the prompt: in a test ca
 hung up without ever calling the booking tool, so the hang-up tool now refuses once when times were offered but
 no request was sent.
 
+```ts
+// src/agent/phone-agent.mts — wraps LiveKit's ready-made hang-up tool
+const endCall = llm.tool({
+  name: 'end_call',
+  description: hangUp.description,
+  execute: async (args, options) => {
+    // `notes` is written by code from real tool results, not from what the model says
+    if (notes.offeredTimes && !notes.requestSent && !notes.warnedBeforeHangUp) {
+      notes.warnedBeforeHangUp = true;
+      return (
+        'NOT HUNG UP: no appointment request was sent in this call. If the caller agreed to a time, ' +
+        'call the booking tool now and tell them the result. If they really do not want to book, ' +
+        'say goodbye and call end_call again.'
+      );
+    }
+    return hangUp.execute(args, options); // the real hang-up
+  },
+});
+```
+
 **2. The phone agent gets capabilities, not access.**
 The agent can ask for four things (look up the caller, free slots, two kinds of booking request) through one
 route protected by a shared secret and a constant-time compare. Registered customers are identified by caller
@@ -108,7 +182,23 @@ truth.
 | The model "helpfully" picked a different hour                        | Only request the exact time the customer chose; otherwise offer options and wait                                |
 | The preview voice model skipped tools now and then                   | `gemini-3.8-live` with blocking tool calls: no talking about a booking before the result is back                |
 
+## Code tour in 60 seconds
+
+| File                                                                                     | Why look at it                                                                       |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| [`src/agent/phone-agent.mts`](src/agent/phone-agent.mts)                                 | The whole phone call in numbered steps, the tools and the hang-up guard              |
+| [`src/app/api/agent/tool/route.ts`](src/app/api/agent/tool/route.ts)                     | The agent's only door: shared secret, envelope check, errors the model can read      |
+| [`src/server/ai/tool-schemas.ts`](src/server/ai/tool-schemas.ts)                         | What the model reads about each tool, shared by chat and phone, no database code     |
+| [`src/server/booking/request-appointment.ts`](src/server/booking/request-appointment.ts) | The AI's two booking paths: always pending, transaction, notify after commit         |
+| [`src/server/ai/instructions.ts`](src/server/ai/instructions.ts)                         | The prompt in sections; every rule is commented with the test that made it necessary |
+| [`src/db/schema.ts`](src/db/schema.ts)                                                   | The partial unique index that stops double bookings                                  |
+
 ## Also in the project
+
+<p>
+  <img src="docs/dashboard-pending.png" width="49%" alt="Pending AI requests, newest first, with Approve and Decline" />
+  <img src="docs/dashboard-details.png" width="49%" alt="Details of a request booked by the AI" />
+</p>
 
 - **Realtime dashboard** without moving rows under the cursor: tRPC subscriptions over SSE, Postgres
   LISTEN/NOTIFY between serverless instances, an "N updates" button, and a toast only for new AI requests.
