@@ -1,49 +1,209 @@
 # Pitstop AI
 
-AI booking assistant for a car workshop in Vienna.
-A customer **calls** the workshop's number or **chats** on the website ("I need an oil change for my Golf on
-Thursday"), the AI checks the free slots and sends a **pending** request; the staff dashboard shows it live
-and a colleague approves it.
+**An AI receptionist for a car workshop.** Customers call the workshop's phone number or chat on the website,
+the AI finds a free slot and sends a booking request, and the staff dashboard shows it live, while the call is
+still going. A person always confirms: the AI only requests.
 
-- **Phone:** +1 267 747 0170 — answered by a voice agent (LiveKit Agents + Gemini Live, `src/agent/`).
-  Registered customers are recognised by caller ID and greeted by name.
-- **Chat:** `/chat` — Vercel AI SDK + Gemini, same tools and booking rules as the phone agent.
+> **Live:** [pitstop-ai-mauve.vercel.app](https://pitstop-ai-mauve.vercel.app) · Next.js, tRPC, TanStack Query,
+> Drizzle, Postgres, Vercel AI SDK, LiveKit Agents, Gemini Live
 
-Stack: Next.js (App Router) · TypeScript · tRPC · TanStack Query · Drizzle · Postgres (Neon) · Tailwind ·
-Vercel AI SDK + Google Gemini · LiveKit Agents (Node) + Gemini Live.
+## Try it in a minute
 
-> The full README (setup, architecture, demo video) is coming. Below: what is deliberately left out.
+1. **Open the staff dashboard:** [/dashboard](https://pitstop-ai-mauve.vercel.app/dashboard)
+   (user `pitstop`, password `pitstop2026`) and keep it open.
+2. **Call +1 267 747 0170**, or **chat** at [/chat](https://pitstop-ai-mauve.vercel.app/chat).
+   Ask for an oil change on a weekday. The agent starts in German and switches to English (or your language)
+   as soon as you speak it.
+3. **Watch the dashboard:** the request pops up as _pending_ with a "Review" toast. Approve it.
 
-## Known limitations & next steps
+The number is a free US number from LiveKit, so calling from Europe is an international call.
 
-### AI assistant
-- **Phone verification (new and returning customers).** Today the AI only books for phone numbers we have
-  never seen, and every request stays pending until a colleague calls that number to confirm — so a fake
-  number costs at most one call. Next: verify the number in the chat itself: the assistant asks for the
-  number, sends a one-time code by SMS (e.g. Twilio Verify), the customer types the code in the chat, and
-  only then the request is sent ("Booked — a colleague will call you to confirm"). This also lets returning
-  customers book on their existing record in the chat. Needs protection against SMS pumping fraud (rate limits per IP
-  and per number, provider fraud guard). On phone calls, the caller ID already identifies the customer.
-- **Rate limiting** on the public `/api/chat` endpoint (per IP), on top of the current request limits.
-- **Chat persistence**: store conversations by id (the browser sends only the new message, the server loads
-  the history), so the history can't be forged and staff can read what the customer said.
-- **Fallback model** when Gemini answers 503 (high demand); prune old tool results from long conversations.
-- **Phone agent:** hang up automatically after ~30 s of silence; save the call transcript with the booking so
-  staff can read what was said; an Austrian number (SIP trunk import) instead of the free US number; caller
-  consent for LiveKit session recordings (GDPR); compare a cascaded STT → LLM → TTS pipeline for Austrian
-  German dialects.
+## How it works
 
-### Booking & data
-- Fixed 1-hour slots and a single bay (next: service durations, several bays, Postgres exclusion constraint).
-- Opening hours are constants (next: `opening_hours` / closures tables).
-- Phone numbers are normalized but not validated (next: libphonenumber-js).
-- Serial ids (next: UUID v7).
-- Last write wins on concurrent edits (next: optimistic locking with `updatedAt`).
-- Past appointments are not closed automatically (next: `done` / `no_show`, nightly job).
+```mermaid
+flowchart LR
+  caller(["Caller's phone"]) -->|SIP| livekit["LiveKit Cloud"]
+  livekit <--> agent["Phone agent<br/>Node worker on LiveKit"]
+  agent <-->|"audio + tool calls"| gemini["Gemini Live"]
+  visitor(["Website visitor"]) --> chat
 
-### Dashboard
+  subgraph vercel["Next.js on Vercel"]
+    chat["/api/chat<br/>AI SDK + Gemini"] --> booking["Booking layer<br/>one set of rules"]
+    door["/api/agent/tool<br/>agent only"] --> booking
+    trpc["tRPC + SSE"] --> booking
+  end
+
+  agent -->|"HTTPS + shared secret"| door
+  booking --> db[("Postgres on Neon")]
+  db -.->|NOTIFY| trpc
+  trpc <--> staff(["Staff dashboard"])
+```
+
+- **Gemini is the brain, our code is the authority.** The model only asks for tools; every tool runs on our
+  server and goes through the same booking rules the staff dashboard uses.
+- **The phone agent is a separate process** (`src/agent/phone-agent.mts`) hosted on LiveKit Cloud: a phone call
+  is a long audio stream, which a serverless function can't hold open.
+- **The agent has no database access.** It holds a Gemini key and a shared secret, nothing else. Everything
+  that touches data goes through one API route on Vercel.
+
+### One phone call, step by step
+
+```mermaid
+sequenceDiagram
+  participant C as Caller
+  participant L as LiveKit
+  participant A as Phone agent
+  participant G as Gemini Live
+  participant V as Vercel API
+  participant D as Dashboard
+
+  C->>L: dials the number
+  L->>A: new room + job for "pitstop-booking"
+  A->>V: lookupCaller (caller ID)
+  V-->>A: registered? name and car
+  A->>G: instructions, tools, greeting
+  Note over C,G: audio streams both ways through the agent
+  G->>A: availableSlots(Thursday)
+  A->>V: POST /api/agent/tool
+  V-->>A: 09:00, 11:00, 14:00
+  A-->>G: result
+  G->>A: requestAppointmentForRegisteredCaller(oil change, 11:00)
+  A->>V: same request + caller ID from the phone network
+  V->>D: saved as PENDING → live via Postgres NOTIFY + SSE
+  G->>A: goodbye + end_call
+  A->>L: delete the room (hangs up)
+  D->>V: staff click Approve → CONFIRMED
+```
+
+## Three decisions worth explaining
+
+**1. The model decides, the code is in charge.**
+Every AI booking is stored as _pending_, and the rules (no past times, no weekends, opening hours, full hours)
+live in one function that the chat, the phone agent and the staff dashboard all share. Rules that would cause
+real damage if broken are enforced in code, not only in the prompt: in a test call the model said "booked" and
+hung up without ever calling the booking tool, so the hang-up tool now refuses once when times were offered but
+no request was sent.
+
+**2. The phone agent gets capabilities, not access.**
+The agent can ask for four things (look up the caller, free slots, two kinds of booking request) through one
+route protected by a shared secret and a constant-time compare. Registered customers are identified by caller
+ID, and the tool that books for them has no name or phone field: the number is added by code, so the model
+can't book for someone else. A leaked secret can at worst create pending requests that staff reject.
+
+**3. Double bookings are stopped by the database.**
+Two people can see the same free hour at the same moment. Instead of check-then-insert, a partial unique index
+(`starts_at` where status is not cancelled) lets exactly one of them win; the other gets `slot_taken`, which the
+AI turns into "sorry, that hour just went, how about 14:00?". Free slots on screen are a hint; the write is the
+truth.
+
+## What broke in real calls, and what fixed it
+
+| Seen in testing                                                      | Fix                                                                                                             |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| The model said "booked" and hung up without calling the booking tool | Hang-up guard in code: `end_call` is refused once if times were offered but no request was sent                 |
+| A caller asked about Saturday and the model played along             | Closed in four layers: prompt, `availableSlots` says CLOSED, results name the weekday, the booking rule rejects |
+| A short "yes" got lost on the phone line and both sides waited       | Re-prompt after 10 s of silence (a more sensitive voice detector was worse: line noise interrupted the agent)   |
+| Goodbye without hanging up, or hanging up without a goodbye          | Goodbye and `end_call` in the same turn; LiveKit hangs up after the audio has played                            |
+| One misheard phrase switched the language                            | Switch only when the caller clearly speaks or asks for another language                                         |
+| The model "helpfully" picked a different hour                        | Only request the exact time the customer chose; otherwise offer options and wait                                |
+| The preview voice model skipped tools now and then                   | `gemini-3.8-live` with blocking tool calls: no talking about a booking before the result is back                |
+
+## Also in the project
+
+- **Realtime dashboard** without moving rows under the cursor: tRPC subscriptions over SSE, Postgres
+  LISTEN/NOTIFY between serverless instances, an "N updates" button, and a toast only for new AI requests.
+- **Time zones done explicitly:** the server runs in UTC, slots and "today" are computed in Europe/Vienna,
+  including summer time.
+- **Website chat** with the Vercel AI SDK and the same tools as the phone agent (descriptions and schemas
+  are shared, see `src/server/ai/tool-schemas.ts`).
+- **Caller ID for returning customers:** greeted by name, no need to spell their phone number.
+- **Staff login** with a signed cookie; the proxy only redirects pages, the real checks sit in tRPC next to
+  the data.
+
+## Stack
+
+Next.js (App Router) · TypeScript · tRPC · TanStack Query · Tailwind · Drizzle + Postgres (Neon) · Zod ·
+Vercel AI SDK + Gemini (chat) · LiveKit Agents for Node + Gemini Live (phone) · Vitest
+
+## Project structure
+
+```
+src/
+├── agent/phone-agent.mts     the phone agent (runs on LiveKit Cloud)
+├── app/                      pages + API routes (runs on Vercel)
+│   ├── page.tsx                landing page for customers
+│   ├── chat/                   website chat
+│   ├── (dashboard)/            staff dashboard
+│   └── api/                    /api/chat, /api/agent/tool, /api/trpc
+├── server/
+│   ├── ai/                     prompt, tool schemas, tool code, model choice
+│   ├── booking/                the shared booking rules and writes
+│   ├── routers/                tRPC procedures for the dashboard
+│   └── realtime.ts             Postgres NOTIFY → SSE
+├── db/                       Drizzle schema, connection, seed
+└── lib/                      Vienna time, phone numbers, shared helpers
+```
+
+## Tests
+
+`npm test` runs unit tests for the rules that would hurt most if they broke (Vienna time incl. summer time,
+the booking rule, phone number normalisation) and route-level tests for the phone agent's API door (wrong
+secret, unknown tool, invalid model input). No database needed.
+
+Next: integration tests against a test database, one Playwright end-to-end test for the main flow, and evals
+for the agent: scripted conversations that check which tools the model calls.
+
+<details>
+<summary><strong>Run it locally</strong></summary>
+
+```bash
+npm install
+cp .env.example .env          # fill in DATABASE_URL, admin login, Gemini key
+npm run db:migrate
+npm run db:seed               # 300 customers, 75 appointments around today
+npm run dev                   # http://localhost:3000
+```
+
+The phone agent needs a LiveKit Cloud project (and a phone number with a dispatch rule to the agent name
+`pitstop-booking`, or the LiveKit Agent Console for testing in the browser):
+
+```bash
+npm run agent                 # registers with LiveKit and waits for calls
+```
+
+Deploying the agent: `lk agent deploy` (builds the `Dockerfile` on LiveKit Cloud). Secrets for the agent:
+`GOOGLE_API_KEY`, `AGENT_SECRET`, `PITSTOP_API_URL`.
+
+</details>
+
+<details>
+<summary><strong>Known limitations and next steps</strong></summary>
+
+**AI assistant**
+
+- Phone verification in the chat: today the chat only books for numbers we have never seen, and staff confirm
+  every request by phone. Next: a one-time SMS code (with protection against SMS pumping), so returning
+  customers can book in the chat too.
+- Rate limiting on the public chat endpoint, on top of the current request limits.
+- Store chat conversations on the server, so the history can't be forged and staff can read it.
+- Fallback model when Gemini is busy.
+- Phone: save the call transcript with the request; an Austrian number instead of the free US one; caller
+  consent for session recordings (GDPR); compare a cascaded speech-to-text → LLM → text-to-speech pipeline for
+  Austrian dialects; evals on recorded calls.
+- More channels and systems: email, and a sync with the workshop's DMS/CRM.
+
+**Booking and data**
+
+- Fixed 1-hour slots and a single bay (next: service durations, several bays, a Postgres exclusion constraint).
+- Opening hours are constants (next: opening hours and closures in the database, per workshop).
+- Phone numbers are normalised but not validated (next: libphonenumber-js).
+- One workshop only (next: multi-tenancy).
+- Last write wins on concurrent edits (next: optimistic locking).
+
+**Dashboard**
+
 - One shared staff account (next: real accounts, roles, login rate limiting, audit log).
-- Realtime signals can be missed during a reconnect gap (next: events table + resume by last event id).
-- No pagination yet (`meta` is ready for it).
-- The customer picker is not a full ARIA combobox yet (next: WAI-ARIA APG combobox pattern).
-- Google Calendar sync for the workshop's own calendar (one-way, database = source of truth, outbox + retries).
+- A realtime signal can be missed during a reconnect gap (next: events table + resume from the last event).
+- No pagination yet.
+
+</details>
