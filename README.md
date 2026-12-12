@@ -4,15 +4,23 @@
 the AI finds a free slot and sends a booking request, and the staff dashboard shows it live, while the call is
 still going. A person always confirms: the AI only requests.
 
-[![Live demo](https://img.shields.io/badge/live_demo-pitstop--ai-0F6E56)](https://pitstop-ai-mauve.vercel.app)
-![Next.js](https://img.shields.io/badge/Next.js-000000?logo=nextdotjs&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
-![tRPC](https://img.shields.io/badge/tRPC-2596BE?logo=trpc&logoColor=white)
-![Postgres](https://img.shields.io/badge/Postgres-4169E1?logo=postgresql&logoColor=white)
-![LiveKit](https://img.shields.io/badge/LiveKit_Agents-534AB7)
-![Gemini](https://img.shields.io/badge/Gemini_Live-8E75B2?logo=googlegemini&logoColor=white)
+**Live demo:** [pitstop-ai-mauve.vercel.app](https://pitstop-ai-mauve.vercel.app)
 
-![The staff dashboard while a customer is still on the phone: a new booking request from the AI arrives live](docs/dashboard-toast.png)
+<p>
+  <a href="https://nextjs.org"><img src="https://img.shields.io/badge/Next.js-000000?logo=nextdotjs&amp;logoColor=white" alt="Next.js" /></a>
+  <a href="https://www.typescriptlang.org"><img src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&amp;logoColor=white" alt="TypeScript" /></a>
+  <a href="https://trpc.io"><img src="https://img.shields.io/badge/tRPC-2596BE?logo=trpc&amp;logoColor=white" alt="tRPC" /></a>
+  <a href="https://tanstack.com/query"><img src="https://img.shields.io/badge/TanStack_Query-FF4154?logo=reactquery&amp;logoColor=white" alt="TanStack Query" /></a>
+  <a href="https://tailwindcss.com"><img src="https://img.shields.io/badge/Tailwind_CSS-06B6D4?logo=tailwindcss&amp;logoColor=white" alt="Tailwind CSS" /></a>
+  <a href="https://orm.drizzle.team"><img src="https://img.shields.io/badge/Drizzle-C5F74F?logo=drizzle&amp;logoColor=black" alt="Drizzle" /></a>
+  <a href="https://www.postgresql.org"><img src="https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&amp;logoColor=white" alt="PostgreSQL" /></a>
+  <a href="https://ai-sdk.dev"><img src="https://img.shields.io/badge/AI_SDK-000000?logo=vercel&amp;logoColor=white" alt="Vercel AI SDK" /></a>
+  <a href="https://docs.livekit.io/agents/"><img src="https://img.shields.io/badge/LiveKit_Agents-1F1F1F?logo=livekit&amp;logoColor=white" alt="LiveKit Agents" /></a>
+  <a href="https://ai.google.dev/gemini-api/docs/live"><img src="https://img.shields.io/badge/Gemini_Live-8E75B2?logo=googlegemini&amp;logoColor=white" alt="Gemini Live" /></a>
+  <a href="https://vitest.dev"><img src="https://img.shields.io/badge/Vitest-6E9F18?logo=vitest&amp;logoColor=white" alt="Vitest" /></a>
+</p>
+
+[![The staff dashboard while a customer is still on the phone: a new booking request from the AI arrives live](docs/dashboard-toast.png)](https://pitstop-ai-mauve.vercel.app/dashboard)
 
 ## Try it in a minute
 
