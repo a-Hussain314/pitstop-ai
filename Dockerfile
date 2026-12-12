@@ -15,7 +15,8 @@ RUN apt-get update \
 COPY package.json package-lock.json ./
 RUN npm ci --include=dev
 
-# Only what the agent imports: its own file + the shared AI code (instructions, schemas)
+# The whole src folder (simplest: the agent imports shared code from src/server/ai). Website and
+# database code come along but never run here: the agent imports none of it and has no DATABASE_URL.
 COPY tsconfig.json ./
 COPY src ./src
 
