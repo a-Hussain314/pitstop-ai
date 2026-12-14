@@ -41,8 +41,11 @@ export default function HomePage() {
         <div className="absolute inset-0 -z-10 bg-gradient-to-r from-slate-950 via-slate-950/85 to-slate-950/30" />
 
         <header className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-5 sm:px-6">
-          <Logo />
-          <p className="text-lg font-bold tracking-tight">Pitstop</p>
+          {/* Logo + name = link to the home page (from further down it scrolls back to the top) */}
+          <Link href="/" className="flex items-center gap-3">
+            <Logo />
+            <p className="text-lg font-bold tracking-tight">Pitstop</p>
+          </Link>
           <nav className="ml-auto flex items-center gap-5 text-sm text-slate-300">
             <a href="#services" className="hidden hover:text-white sm:block">
               Services

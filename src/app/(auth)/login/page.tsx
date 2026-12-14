@@ -15,13 +15,14 @@ export default function LoginPage() {
   return (
     <main className="grid min-h-screen place-items-center bg-slate-50 px-4">
       <div className="w-full max-w-sm">
-        <div className="mb-6 flex items-center gap-3">
+        {/* Logo + name = link to the home page */}
+        <Link href="/" className="mb-6 flex items-center gap-3">
           <Logo size={40} />
           <div>
             <p className="font-semibold leading-tight text-slate-900">Pitstop AI</p>
             <p className="text-sm text-slate-500">Workshop dashboard</p>
           </div>
-        </div>
+        </Link>
 
         <form action={formAction} className="space-y-4 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
           <h1 className="text-lg font-semibold text-slate-900">Staff login</h1>

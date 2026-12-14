@@ -6,6 +6,7 @@ import { getToolName, isToolUIPart, type UIMessage } from 'ai';
 import { Logo } from '@/components/ui/Logo';
 import { MAX_CHAT_TEXT_LENGTH, TOOL_LABELS } from '@/lib/chat';
 import { WORKSHOP_PHONE } from '@/lib/contact';
+import Link from 'next/link';
 
 // Tapping one of these sends it as the first message
 const SUGGESTIONS = ['Oil change this week', 'My car needs an inspection', 'Tire change on Friday'];
@@ -42,11 +43,14 @@ export function ChatBox() {
     <div className="flex h-dvh flex-col bg-slate-50 text-slate-900">
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-2xl items-center gap-3 px-4 py-4">
-          <Logo />
-          <div>
-            <p className="font-semibold leading-tight">Pitstop AI</p>
-            <p className="text-xs text-slate-500">Book your car service</p>
-          </div>
+          {/* Logo + name = link to the home page */}
+          <Link href="/" className="flex items-center gap-3">
+            <Logo />
+            <div>
+              <p className="font-semibold leading-tight">Pitstop AI</p>
+              <p className="text-xs text-slate-500">Book your car service</p>
+            </div>
+          </Link>
           {/* Calls are answered by the AI phone agent: same assistant, same booking rules */}
           <a href={WORKSHOP_PHONE.href} className="ml-auto text-right text-sm text-slate-500">
             Prefer to talk? <span className="font-medium text-slate-900 underline">{WORKSHOP_PHONE.display}</span>
